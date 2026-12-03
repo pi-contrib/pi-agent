@@ -1,6 +1,6 @@
 {
   "name": "@pi-contrib/pi-agent",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Build external coding-agent extensions for Pi — shared delegation runtime, live TUI streaming, context sharing, review pickers, and stdio transport utilities",
   "license": "MIT",
   "type": "module",
