@@ -1,7 +1,7 @@
 {
   "name": "@pi-contrib/pi-agent",
   "version": "0.0.0",
-  "description": "Shared delegation runtime, TUI components, context sharing, and transport utilities for Pi external-agent extensions",
+  "description": "Build external coding-agent extensions for Pi — shared delegation runtime, live TUI streaming, context sharing, review pickers, and stdio transport utilities",
   "license": "MIT",
   "type": "module",
   "repository": "https://github.com/pi-contrib/pi-agent.git",

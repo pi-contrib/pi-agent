@@ -1,18 +1,102 @@
-# pi-agent
+# Pi Agent
 
-> Shared delegation runtime, TUI components, context sharing, code review pickers, and subprocess transport utilities for [Pi](https://pi.dev) external-agent extensions (`pi-antigravity`, `pi-codex`, `pi-claude`, and custom adapters).
+> Build external coding-agent delegation extensions for [Pi](https://pi.dev) — shared lifecycle runtime, live TUI streaming panel, conversation context sharing, `pi-tui` settings & question panels, code review pickers, and stdio transport utilities.
 
-## What It Provides
+[![CI](https://github.com/pi-contrib/pi-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/pi-contrib/pi-agent/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/pi-contrib/pi-agent)](https://github.com/pi-contrib/pi-agent/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-- **`createAgentExtension(adapter)`** — Opinionated extension factory that wires session lifecycle hooks (`session_start`, `session_tree`, `session_shutdown`), lazy warm `SessionManager`, tool registration, slash command + action menu loop, `pi-tui` `form`-layout settings, live streaming panel, print-mode output, and silent `CustomMessage` injection.
-- **UI & formatting primitives** — `AgentLivePanel` (spinner, `ctrl+o` expand, optional plan checklist and `enter` mid-turn steering), `renderMessageCard`, `renderToolCall`, `renderToolResult` (with leak-safe `missedTicks` timer cleanup), `MarkdownPreviewComponent`, `printDelegationResult`, and `promptPermissionSelect`.
-- **Conversation context sharing** — `buildContextPreamble`, `ContextTracker`, `withContext`, `buildContextContent`, `truncateForLlm`, and `formatContextLine`.
-- **Interactive questions** — `collectAgentQuestions` (powered by `@pi-contrib/pi-tui`, including masked `secret: true` inputs) and `runDelegationLoop` for post-turn multi-round question flows.
-- **Code review helpers** — `reviewTargetSchema`, `resolveToolReviewTarget`, `formatReviewTargetLabel`, `listGitBranches`, `listRecentCommits`, and `showReviewPicker`.
-- **Transport utilities** — `AgentError`, `redactSecrets`, `sanitizeExcerpt`, `shortenPath`, `combineSignals`, `PausableDeadline`, `StdioJsonlProcess`, and `parseUnifiedDiffSummary`.
-- **Re-exported `@pi-contrib/pi-tui` builders** — `askQuestions`, `defineQuestions`, `question`, `splitRecommended`, and `AskPanel` so adapter repos only need to depend on `@pi-contrib/pi-agent`.
+Not to be confused with Pi's own core runtime (`@earendil-works/pi-agent-core`). `@pi-contrib/pi-agent` is a protocol-agnostic base library for **explicit co-agent delegation** — wire up any external CLI (ACP, JSON-RPC, NDJSON `stream-json`, or custom stdio) in a few hundred lines while inheriting Pi's full TUI and RPC experience.
+
+## Used By
+
+- [**pi-antigravity**](https://github.com/pi-contrib/pi-antigravity) — Google's Antigravity CLI (`agy`) over ACP v1
+- [**pi-codex**](https://github.com/pi-contrib/pi-codex) — OpenAI's Codex CLI (`codex`) over `app-server`
+- [**pi-claude**](https://github.com/pi-contrib/pi-claude) — Anthropic's Claude Code CLI (`claude`) over `stream-json`
+
+## Quick Start
+
+Implement a thin `AgentAdapter` around your CLI protocol client and pass it to `createAgentExtension()`:
+
+```ts
+import {
+  createAgentExtension,
+  promptPermissionSelect,
+  question,
+} from "@pi-contrib/pi-agent";
+
+export default createAgentExtension({
+  name: "MyAgent",
+  commandName: "myagent",
+  commandDescription: "Delegate a task to MyAgent CLI",
+  customMessageType: "myagent-delegation",
+  contextTagName: "myagent_delegation",
+  tool: {
+    name: "myagent",
+    label: "MyAgent",
+    description: "Delegate a task to MyAgent CLI.",
+    promptSnippet: "Delegate a task to MyAgent when explicitly requested",
+    promptGuidelines: ["Only call myagent when the user explicitly asks."],
+    taskDescription: "The task to delegate to MyAgent.",
+  },
+  createInitialState: () => ({ readOnly: false, shareContext: false }),
+  createSession: (cwd) => new MyAgentSession(cwd),
+  describeStatus: ({ activeSession, state }) =>
+    [
+      "MyAgent",
+      state.readOnly ? "Read-only" : "Ask",
+      state.shareContext ? "+Pi context" : undefined,
+      activeSession ? "active session" : "idle",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  async runTurn({ session, state, prompt, ctx, signal, onActivity }) {
+    return session.runTurn(prompt, {
+      readOnly: state.readOnly,
+      signal,
+      onActivity,
+    });
+  },
+  settings: {
+    buildFields: (_session, state) => ({
+      permissions: question.select({
+        prompt: "Permissions",
+        options: [
+          { value: "ask", label: "Ask" },
+          { value: "readOnly", label: "Read-only" },
+        ],
+        default: state.readOnly ? "readOnly" : "ask",
+      }),
+      shareContext: question.confirm({
+        prompt: "Share Pi conversation",
+        yesLabel: "On",
+        noLabel: "Off",
+        default: state.shareContext,
+      }),
+    }),
+    applyValues: async ({ values, state }) => {
+      state.readOnly = values.permissions === "readOnly";
+      state.shareContext = Boolean(values.shareContext);
+    },
+  },
+});
+```
+
+## What's Included
+
+| Module | Key Exports | Purpose |
+| --- | --- | --- |
+| **Extension Runtime** | `createAgentExtension`, `SessionManager` | Wires `session_start` / `session_tree` / `session_shutdown`, lazy warm sessions, sequential Pi tool, `/cmd` + bare action menu loop, `pi-tui` form settings, live streaming panel, print mode, and silent `CustomMessage` injection (`triggerTurn: false`). |
+| **UI & Formatting** | `AgentLivePanel`, `renderMessageCard`, `renderToolCall`, `renderToolResult`, `getToolTimerText`, `MarkdownPreviewComponent`, `openAgentSettingsForm`, `promptPermissionSelect`, `printDelegationResult` | Spinner + `Ctrl+O` step/plan expand + `Enter` steering + `Esc` cancel; single-box Markdown cards with diff stats, token badges, and USD cost; leak-safe live tool timers; RPC dialog fallbacks. |
+| **Context Sharing** | `buildContextPreamble`, `ContextTracker`, `withContext`, `buildContextContent`, `truncateForLlm`, `formatContextLine` | Bounded (~24k chars), secret-redacted, incremental Pi conversation transcript sharing per warm session, plus 50 KB-safe LLM output truncation. |
+| **Interactive Questions** | `collectAgentQuestions`, `buildQuestionField`, `runDelegationLoop`, `mergeDelegationRounds`, `formatQuestionAnswers` | Bottom-docked `@pi-contrib/pi-tui` question panels (including native `secret: true` masked inputs) with automatic RPC fallback, supporting both mid-turn callbacks and post-turn multi-round loops. |
+| **Code Reviews** | `reviewTargetSchema`, `resolveToolReviewTarget`, `formatReviewTargetLabel`, `listGitBranches`, `listRecentCommits`, `showReviewPicker` | Shared git branch/commit discovery and interactive target picker (`uncommittedChanges`, `baseBranch`, `commit`, `custom`) for adapters that opt into `review`. |
+| **Transport Utilities** | `AgentError`, `isCancelledError`, `redactSecrets`, `sanitizeExcerpt`, `shortenPath`, `combineSignals`, `PausableDeadline`, `StdioJsonlProcess`, `killChildGroup`, `waitForExit`, `parseUnifiedDiffSummary` | Protocol-agnostic subprocess lifecycle (`SIGTERM` → `SIGKILL` process-group teardown), ref-counted pausable turn timers (pause during user approval/question prompts), credential redaction, and unified diff summaries. |
+| **`pi-tui` Re-exports** | `askQuestions`, `defineQuestions`, `question`, `splitRecommended`, `AskPanel` | Re-exported from `@pi-contrib/pi-tui` so adapter repos only need to depend on `@pi-contrib/pi-agent`. |
 
 ## Installation
+
+Pin to a release tag on GitHub (no registry login required for `pi install git:...`):
 
 ```json
 "dependencies": {
@@ -20,18 +104,29 @@
 }
 ```
 
-The compiled `dist/` is committed so git installs require no build step; CI fails if `dist/` is out of sync with `src/`.
+Or install from GitHub Packages after configuring npm auth for `npm.pkg.github.com` and the `@pi-contrib` scope:
+
+```sh
+npm install @pi-contrib/pi-agent
+```
+
+The compiled `dist/` is committed so git installs require no build step; CI fails if `dist/` is out of sync with `src/`. `@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`, and `typebox` are peer dependencies provided by Pi at runtime.
 
 ## Development
 
-```bash
-npm install
+Use Node.js 22 locally or enter the Nix dev shell with `nix develop`:
+
+```sh
+npm ci --ignore-scripts
 npm run check
 npm run lint
 npm test
 npm run check:dist
 npm pack --dry-run
+nix flake check
 ```
+
+Commit the rebuilt `dist/` together with any `src/` change. Release Please opens release PRs from conventional commits on `main`; merging one updates the manifest and changelog, tags `vX.Y.Z`, creates a GitHub Release, and publishes `@pi-contrib/pi-agent` to GitHub Packages after CI passes.
 
 ## License
 
