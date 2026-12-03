@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/pi-contrib/pi-agent/compare/v0.2.0...v0.3.0) (2026-12-03)
+
+
+### Features
+
+* add shared in-repo .agents/plans/ store and surfacing ([#3](https://github.com/pi-contrib/pi-agent/issues/3)) ([2b42919](https://github.com/pi-contrib/pi-agent/commit/2b42919e6cd803d937dcaebb736210739a34256b))
+
 ## [0.2.0](https://github.com/pi-contrib/pi-agent/compare/v0.1.0...v0.2.0) (2026-12-03)
 
 
