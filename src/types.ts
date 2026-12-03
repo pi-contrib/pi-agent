@@ -5,6 +5,9 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { QuestionSchema } from "@pi-contrib/pi-tui";
 import type { TSchema } from "typebox";
+import type { PlanArtifactInput } from "./plans.ts";
+
+export type { PlanArtifactInput };
 
 export type DelegationPhase =
   | "starting"
@@ -104,6 +107,10 @@ export type DelegationResult = {
   costUsd?: number;
   steeredNotes?: string[];
   planReturned?: boolean;
+  /** Transient plan artifacts emitted by an adapter; materialized into `planFiles` by the runtime. */
+  planArtifacts?: PlanArtifactInput[];
+  /** Repo-relative `.agents/plans/...` paths persisted or mirrored for this turn. */
+  planFiles?: string[];
   reviewTarget?: ReviewTarget;
   questions?: AgentQuestion[];
   durationMs: number;
@@ -147,6 +154,7 @@ export type DelegationDetails = {
   costUsd?: number;
   steeredNotes?: string[];
   planReturned?: boolean;
+  planFiles?: string[];
   contextMessages?: number;
   contextOmitted?: number;
   questionAnswers?: QuestionAnswersDisplay;

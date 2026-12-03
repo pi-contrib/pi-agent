@@ -35,11 +35,23 @@ export {
   type ContextPreambleOptions,
   ContextTracker,
   formatContextLine,
+  formatPlanFilesLine,
   isSlashCommandTask,
   truncateForLlm,
   withContext,
 } from "./context.ts";
 export { createAgentExtension } from "./extension.ts";
+export {
+  buildPlanFilename,
+  ensurePlansGitExclude,
+  MAX_PLAN_FILE_BYTES,
+  type MaterializePlansOptions,
+  type MaterializePlansResult,
+  PLANS_DIR_REL,
+  type PlanArtifactInput,
+  PlanStore,
+  rewritePlanPathsInText,
+} from "./plans.ts";
 export {
   buildQuestionField,
   type CollectedQuestions,

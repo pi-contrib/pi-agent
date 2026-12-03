@@ -1,7 +1,8 @@
 export { AskPanel, askQuestions, defineQuestions, question, splitRecommended, } from "@pi-contrib/pi-tui";
 export { buildCommandCompletions, CommandPickerPanel, DEFAULT_DENYLISTED_COMMANDS, DEFAULT_SKIP_CONTEXT_COMMANDS, filterAgentCommands, normalizeAgentCommand, parseInlineCommand, shouldSkipContextForTask, showCommandPicker, } from "./commands.js";
-export { buildContextContent, buildContextPreamble, CONTEXT_MAX_CHARS, ContextTracker, formatContextLine, isSlashCommandTask, truncateForLlm, withContext, } from "./context.js";
+export { buildContextContent, buildContextPreamble, CONTEXT_MAX_CHARS, ContextTracker, formatContextLine, formatPlanFilesLine, isSlashCommandTask, truncateForLlm, withContext, } from "./context.js";
 export { createAgentExtension } from "./extension.js";
+export { buildPlanFilename, ensurePlansGitExclude, MAX_PLAN_FILE_BYTES, PLANS_DIR_REL, PlanStore, rewritePlanPathsInText, } from "./plans.js";
 export { buildQuestionField, collectAgentQuestions, DEFAULT_FINISH_ANSWER, DEFAULT_SKIP_ANSWER, formatQuestionAnswers, mergeDelegationRounds, runDelegationLoop, } from "./questions.js";
 export { formatReviewTargetLabel, listGitBranches, listRecentCommits, resolveToolReviewTarget, reviewTargetSchema, showReviewPicker, } from "./review.js";
 export { SessionManager } from "./session.js";

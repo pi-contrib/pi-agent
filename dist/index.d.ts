@@ -1,7 +1,8 @@
 export { type AnyField, type AskContext, AskPanel, type AskPanelOptions, type AskPanelOutcome, askQuestions, defineQuestions, type QuestionSchema, question, type SelectOption, splitRecommended, } from "@pi-contrib/pi-tui";
 export { buildCommandCompletions, CommandPickerPanel, type CommandPickerPanelOptions, DEFAULT_DENYLISTED_COMMANDS, DEFAULT_SKIP_CONTEXT_COMMANDS, type FilterAgentCommandsOptions, filterAgentCommands, normalizeAgentCommand, type ParsedInlineCommand, parseInlineCommand, type ShowCommandPickerOptions, shouldSkipContextForTask, showCommandPicker, } from "./commands.ts";
-export { type BuildContextContentOptions, buildContextContent, buildContextPreamble, CONTEXT_MAX_CHARS, type ContextPreamble, type ContextPreambleOptions, ContextTracker, formatContextLine, isSlashCommandTask, truncateForLlm, withContext, } from "./context.ts";
+export { type BuildContextContentOptions, buildContextContent, buildContextPreamble, CONTEXT_MAX_CHARS, type ContextPreamble, type ContextPreambleOptions, ContextTracker, formatContextLine, formatPlanFilesLine, isSlashCommandTask, truncateForLlm, withContext, } from "./context.ts";
 export { createAgentExtension } from "./extension.ts";
+export { buildPlanFilename, ensurePlansGitExclude, MAX_PLAN_FILE_BYTES, type MaterializePlansOptions, type MaterializePlansResult, PLANS_DIR_REL, type PlanArtifactInput, PlanStore, rewritePlanPathsInText, } from "./plans.ts";
 export { buildQuestionField, type CollectedQuestions, type CollectQuestionsOptions, collectAgentQuestions, DEFAULT_FINISH_ANSWER, DEFAULT_SKIP_ANSWER, type DelegationLoopResult, formatQuestionAnswers, mergeDelegationRounds, runDelegationLoop, } from "./questions.ts";
 export { formatReviewTargetLabel, listGitBranches, listRecentCommits, type ReviewTargetParam, resolveToolReviewTarget, reviewTargetSchema, showReviewPicker, } from "./review.ts";
 export { SessionManager } from "./session.ts";

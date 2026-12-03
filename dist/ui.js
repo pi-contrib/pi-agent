@@ -1,7 +1,7 @@
 import { DynamicBorder, getMarkdownTheme, truncateToVisualLines, } from "@earendil-works/pi-coding-agent";
 import { Box, Container, Markdown, Spacer, Text, truncateToWidth, } from "@earendil-works/pi-tui";
 import { askQuestions, defineQuestions, } from "@pi-contrib/pi-tui";
-import { formatContextLine } from "./context.js";
+import { formatContextLine, formatPlanFilesLine } from "./context.js";
 const TOOL_PREVIEW_LINES = 15;
 const LIVE_PREVIEW_LINES = 6;
 const LIVE_ACTIVITY_LINES = 4;
@@ -453,6 +453,10 @@ export function renderMessageCard(details, options) {
     box.addChild(new Text(joinStyledParts(headerParts, theme), 0, 0));
     const taskLines = formatTaskLines(details.task, details.questionAnswers, expanded ? {} : { maxLength: 110 });
     box.addChild(new Text(theme.fg("dim", taskLines.join("\n")), 0, 0));
+    const planLine = formatPlanFilesLine(details.planFiles, "Plan", "Plans");
+    if (planLine) {
+        box.addChild(new Text(theme.fg("accent", planLine), 0, 0));
+    }
     const hasExpandableDetails = details.activities.length > 0 ||
         (details.plan?.length ?? 0) > 0 ||
         Boolean(details.diff?.diff) ||
@@ -622,6 +626,10 @@ export function renderToolResult(result, options, theme, context, formatStatus) 
     });
     const container = new Container();
     container.addChild(new Text(joinStyledParts(headerParts, theme), 0, 0));
+    const planLine = formatPlanFilesLine(details?.planFiles, "Plan", "Plans");
+    if (planLine) {
+        container.addChild(new Text(theme.fg("accent", planLine), 0, 0));
+    }
     if (expanded && details) {
         appendExpandedDetails(container, details, theme);
     }
@@ -658,6 +666,10 @@ export function printDelegationResult(options) {
         formatStatus,
     });
     console.log(parts.map((part) => part.text).join(" · "));
+    const planLine = formatPlanFilesLine(result.planFiles, "Plan", "Plans");
+    if (planLine) {
+        console.log(planLine);
+    }
     for (const activity of result.activities) {
         console.log(activity);
     }
