@@ -17,11 +17,13 @@ export type ContextPreambleOptions = {
 };
 /** Truncate output safely to Pi's default LLM byte and line limits. */
 export declare function truncateForLlm(text: string): string;
+/** Format a single line listing saved/mirrored plan paths, or undefined when empty. */
+export declare function formatPlanFilesLine(planFiles: readonly string[] | undefined, singularLabel?: string, pluralLabel?: string): string | undefined;
 export type BuildContextContentOptions = {
     tagName: string;
     agentName: string;
     task: string;
-    result: Pick<DelegationResult, "text" | "model" | "effort" | "agent" | "mode" | "status" | "diff" | "steeredNotes" | "readOnly">;
+    result: Pick<DelegationResult, "text" | "model" | "effort" | "agent" | "mode" | "status" | "diff" | "steeredNotes" | "readOnly" | "planFiles">;
     /** Explicit XML attributes; overrides default status/model/effort/readOnly attributes when provided. */
     attrs?: Record<string, string | undefined>;
     /** Extra metadata lines prepended before `Response:`. */

@@ -22,6 +22,13 @@ function formatDiffStats(diff) {
         return undefined;
     return `+${diff.added} -${diff.removed}`;
 }
+/** Format a single line listing saved/mirrored plan paths, or undefined when empty. */
+export function formatPlanFilesLine(planFiles, singularLabel = "Plan file", pluralLabel = "Plan files") {
+    if (!planFiles || planFiles.length === 0)
+        return undefined;
+    const label = planFiles.length === 1 ? singularLabel : pluralLabel;
+    return `${label}: ${planFiles.join(", ")}`;
+}
 /** Build a safe, size-bounded XML delegation record for Pi's LLM context. */
 export function buildContextContent(options) {
     const { tagName, agentName, task, result } = options;
@@ -40,7 +47,11 @@ export function buildContextContent(options) {
         .map(([key, value]) => xmlAttr(key, value))
         .filter(Boolean)
         .join(" ");
-    const metaLines = [...(options.metaLines ?? [])];
+    const metaLines = [];
+    const planLine = formatPlanFilesLine(result.planFiles);
+    if (planLine)
+        metaLines.push(planLine);
+    metaLines.push(...(options.metaLines ?? []));
     if (result.steeredNotes && result.steeredNotes.length > 0) {
         metaLines.push(`Steering notes: ${result.steeredNotes.join(" | ")}`);
     }

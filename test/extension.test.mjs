@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { AgentError, createAgentExtension, question } from "../dist/index.js";
 
@@ -491,4 +494,81 @@ test("createAgentExtension skips context and preserves watermark for /compact ac
   await h.tool.execute("t2", { task: "next task" }, undefined, undefined, ctx);
   assert.match(seenPrompts[1], /<pi_conversation>[\s\S]*important context/);
   assert.match(seenPrompts[1], /Task:\nnext task$/);
+});
+
+test("createAgentExtension materializes planArtifacts into .agents/plans/ for slash and tool turns", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-ext-plans-"));
+  const extPlan = join(root, "external-plan.md");
+  writeFileSync(extPlan, "# External Plan\n\nDo the thing.", "utf8");
+
+  try {
+    const h = createHarness({
+      async runTurn({ session, task }) {
+        await session.ensureConnected();
+        if (task.includes("inline")) {
+          return {
+            text: "# Inline Plan\n\nStep A",
+            status: "completed",
+            model: "demo-1",
+            activities: [],
+            planArtifacts: [
+              { kind: "inline", content: "# Inline Plan\n\nStep A" },
+            ],
+            durationMs: 10,
+          };
+        }
+        return {
+          text: `Saved at ${extPlan}`,
+          status: "completed",
+          model: "demo-1",
+          activities: [],
+          planArtifacts: [{ kind: "file", sourcePath: extPlan }],
+          durationMs: 10,
+        };
+      },
+    });
+
+    const ctx = {
+      cwd: root,
+      hasUI: false,
+      mode: "rpc",
+      ui: { notify: () => {} },
+    };
+
+    // 1. Slash command with inline planArtifact
+    await h.command.handler("inline plan", ctx);
+    assert.equal(h.sentMessages.length, 1);
+    const msg = h.sentMessages[0].message;
+    assert.equal(msg.details.planFiles?.length, 1);
+    const inlineRel = msg.details.planFiles[0];
+    assert.ok(inlineRel.startsWith(".agents/plans/"));
+    assert.equal(
+      readFileSync(join(root, inlineRel), "utf8"),
+      "# Inline Plan\n\nStep A",
+    );
+    assert.match(msg.content, new RegExp(`Plan file: ${inlineRel}`));
+
+    // 2. Tool call with external file planArtifact
+    const toolRes = await h.tool.execute(
+      "t1",
+      { task: "mirrored plan" },
+      undefined,
+      undefined,
+      ctx,
+    );
+    assert.equal(toolRes.details.planFiles?.length, 1);
+    const fileRel = toolRes.details.planFiles[0];
+    assert.ok(fileRel.startsWith(".agents/plans/"));
+    assert.equal(
+      readFileSync(join(root, fileRel), "utf8"),
+      "# External Plan\n\nDo the thing.",
+    );
+    assert.match(toolRes.content[0].text, new RegExp(`Plan file: ${fileRel}`));
+    assert.match(
+      toolRes.details.responseText,
+      new RegExp(`Saved at ${fileRel}`),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

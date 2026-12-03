@@ -16,9 +16,11 @@ import {
   buildContextContent,
   type ContextPreamble,
   ContextTracker,
+  formatPlanFilesLine,
   truncateForLlm,
   withContext,
 } from "./context.ts";
+import { PlanStore } from "./plans.ts";
 import { mergeDelegationRounds, runDelegationLoop } from "./questions.ts";
 import {
   formatReviewTargetLabel,
@@ -84,6 +86,7 @@ function toDetails(
     costUsd: result.costUsd,
     steeredNotes: result.steeredNotes,
     planReturned: result.planReturned,
+    planFiles: result.planFiles,
     contextMessages: options.preamble?.messageCount,
     contextOmitted: options.preamble?.omittedCount || undefined,
     questionAnswers: options.questionAnswers,
@@ -117,8 +120,36 @@ export function createAgentExtension<
       excludeToolName: adapter.tool.name,
       excludeCustomType: adapter.customMessageType,
     });
+    const planStore = new PlanStore();
     let state = adapter.createInitialState();
     let lastKnownSession: TSession | undefined;
+
+    const materializeResultPlans = async (
+      session: TSession,
+      cwd: string,
+      taskLabel: string,
+      result: DelegationResult,
+    ): Promise<DelegationResult> => {
+      const artifacts = result.planArtifacts;
+      if (!artifacts || artifacts.length === 0) return result;
+      const { planFiles, rewrittenText } = await planStore.materialize({
+        session,
+        cwd,
+        agentSlug: adapter.commandName,
+        task: taskLabel,
+        text: result.text,
+        artifacts,
+      });
+      const mergedPlanFiles = [
+        ...new Set([...(result.planFiles ?? []), ...planFiles]),
+      ];
+      return {
+        ...result,
+        text: rewrittenText,
+        planArtifacts: undefined,
+        planFiles: mergedPlanFiles.length > 0 ? mergedPlanFiles : undefined,
+      };
+    };
 
     const resetStickyPreferences = () => {
       state = adapter.createInitialState();
@@ -387,18 +418,23 @@ export function createAgentExtension<
               runTurn: async ({ task, roundIndex }) => {
                 const prompt =
                   roundIndex === 0 ? withContext(task, preamble) : task;
-                const round = await adapter.runTurn({
+                const round = await materializeResultPlans(
                   session,
-                  state,
-                  prompt,
-                  task,
-                  roundIndex,
-                  source: "tool",
-                  params,
-                  ctx,
-                  signal: effectiveSignal,
-                  onActivity: emitPartial,
-                });
+                  ctx.cwd,
+                  taskLabel,
+                  await adapter.runTurn({
+                    session,
+                    state,
+                    prompt,
+                    task,
+                    roundIndex,
+                    source: "tool",
+                    params,
+                    ctx,
+                    signal: effectiveSignal,
+                    onActivity: emitPartial,
+                  }),
+                );
                 if (roundIndex === 0 && !ephemeralSession) {
                   contextTracker.markShared(session, preamble);
                 }
@@ -412,18 +448,23 @@ export function createAgentExtension<
               adapter.name,
             );
           } else {
-            result = await adapter.runTurn({
+            result = await materializeResultPlans(
               session,
-              state,
-              prompt: withContext(taskLabel, preamble),
-              task: taskLabel,
-              roundIndex: 0,
-              source: "tool",
-              params,
-              ctx,
-              signal: effectiveSignal,
-              onActivity: emitPartial,
-            });
+              ctx.cwd,
+              taskLabel,
+              await adapter.runTurn({
+                session,
+                state,
+                prompt: withContext(taskLabel, preamble),
+                task: taskLabel,
+                roundIndex: 0,
+                source: "tool",
+                params,
+                ctx,
+                signal: effectiveSignal,
+                onActivity: emitPartial,
+              }),
+            );
             if (!ephemeralSession) {
               contextTracker.markShared(session, preamble);
             }
@@ -436,6 +477,8 @@ export function createAgentExtension<
           const responseText = result.text || emptyResponseText(result.status);
           const extraMeta = adapter.formatContextMeta?.(result);
           const llmParts: string[] = [];
+          const planLine = formatPlanFilesLine(result.planFiles);
+          if (planLine) llmParts.push(planLine);
           if (extraMeta?.llmPrefix) llmParts.push(extraMeta.llmPrefix);
           llmParts.push(responseText);
           if (dismissedQuestions && adapter.postTurnQuestions) {
@@ -650,7 +693,7 @@ export function createAgentExtension<
         initialMeta ??
         adapter.getInitialPanelMeta?.(session, state, slashOverride);
 
-      const result = await runWithPanel({
+      const rawResult = await runWithPanel({
         session,
         label: task,
         initialMeta: resolvedInitialMeta,
@@ -672,11 +715,17 @@ export function createAgentExtension<
           }),
       });
 
-      if (!result) {
+      if (!rawResult) {
         ctx.ui.notify(`${adapter.name} delegation cancelled.`, "info");
         return undefined;
       }
 
+      const result = await materializeResultPlans(
+        session,
+        ctx.cwd,
+        task,
+        rawResult,
+      );
       if (session.isActive()) lastKnownSession = session;
       contextTracker.markShared(session, preamble);
       publishSlashResult(task, result, ctx, { preamble, questionAnswers });

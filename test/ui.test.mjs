@@ -293,3 +293,54 @@ test("promptPermissionSelect declines in readOnly or headless mode and selects i
   );
   assert.equal(accepted, "accept");
 });
+
+test("renderMessageCard and renderToolResult display Plan line when planFiles are present", () => {
+  const theme = createTheme();
+  const planPath = ".agents/plans/2026-12-03-1405-claude-add-auth.md";
+
+  const card = renderMessageCard(
+    {
+      delegated: true,
+      task: "/plan Add auth",
+      status: "completed",
+      activities: [],
+      planFiles: [planPath],
+      responseText: "Plan ready.",
+    },
+    {
+      agentName: "Claude",
+      expanded: false,
+      outputPad: 0,
+      expandHint: "ctrl+o",
+      theme,
+    },
+  )
+    .render(100)
+    .join("\n");
+  assert.match(card, new RegExp(`Plan: ${planPath.replace(/\./g, "\\.")}`));
+
+  const toolOut = renderToolResult(
+    {
+      content: [{ type: "text", text: "Plan ready." }],
+      details: {
+        delegated: true,
+        task: "/plan Add auth",
+        status: "completed",
+        activities: [],
+        planFiles: [planPath],
+        responseText: "Plan ready.",
+      },
+    },
+    { expanded: false, isPartial: false },
+    theme,
+    {
+      state: {},
+      isError: false,
+      invalidate: () => {},
+      keyHint: (_a, desc) => desc,
+    },
+  )
+    .render(100)
+    .join("\n");
+  assert.match(toolOut, new RegExp(`Plan: ${planPath.replace(/\./g, "\\.")}`));
+});

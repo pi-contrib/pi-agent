@@ -21,7 +21,7 @@ import {
   defineQuestions,
   type QuestionSchema,
 } from "@pi-contrib/pi-tui";
-import { formatContextLine } from "./context.ts";
+import { formatContextLine, formatPlanFilesLine } from "./context.ts";
 import type {
   BaseToolParams,
   DelegationActivity,
@@ -646,6 +646,11 @@ export function renderMessageCard(
   );
   box.addChild(new Text(theme.fg("dim", taskLines.join("\n")), 0, 0));
 
+  const planLine = formatPlanFilesLine(details.planFiles, "Plan", "Plans");
+  if (planLine) {
+    box.addChild(new Text(theme.fg("accent", planLine), 0, 0));
+  }
+
   const hasExpandableDetails =
     details.activities.length > 0 ||
     (details.plan?.length ?? 0) > 0 ||
@@ -890,6 +895,11 @@ export function renderToolResult(
   const container = new Container();
   container.addChild(new Text(joinStyledParts(headerParts, theme), 0, 0));
 
+  const planLine = formatPlanFilesLine(details?.planFiles, "Plan", "Plans");
+  if (planLine) {
+    container.addChild(new Text(theme.fg("accent", planLine), 0, 0));
+  }
+
   if (expanded && details) {
     appendExpandedDetails(container, details, theme);
   }
@@ -944,6 +954,10 @@ export function printDelegationResult(options: {
     formatStatus,
   });
   console.log(parts.map((part) => part.text).join(" · "));
+  const planLine = formatPlanFilesLine(result.planFiles, "Plan", "Plans");
+  if (planLine) {
+    console.log(planLine);
+  }
   for (const activity of result.activities) {
     console.log(activity);
   }

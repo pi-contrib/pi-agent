@@ -143,12 +143,17 @@ test("buildContextContent, withContext, truncateForLlm, and formatContextLine", 
       effort: "high",
       readOnly: false,
       steeredNotes: ["keep it small"],
+      planFiles: [".agents/plans/2026-12-03-1405-codex-fix-tests.md"],
       diff: { diff: "", files: ["a.ts", "b.ts"], added: 5, removed: 2 },
     },
   });
   assert.match(
     xml,
     /<codex_delegation model="gpt-5\.4" effort="high" status="completed">/,
+  );
+  assert.match(
+    xml,
+    /Plan file: \.agents\/plans\/2026-12-03-1405-codex-fix-tests\.md[\s\S]*Response:\nDone\./,
   );
   assert.match(xml, /Steering notes: keep it small/);
   assert.match(xml, /Changed files \(\+5 -2\): a\.ts, b\.ts/);

@@ -121,6 +121,9 @@ export function mergeDelegationRounds(rounds, answerPrompts, agentName = "Agent"
         throw new AgentError(`${agentName} returned no result.`);
     if (rounds.length === 1)
         return last;
+    const planFiles = [
+        ...new Set(rounds.flatMap((round) => round.planFiles ?? [])),
+    ];
     return {
         ...last,
         text: rounds
@@ -133,6 +136,7 @@ export function mergeDelegationRounds(rounds, answerPrompts, agentName = "Agent"
             .filter(Boolean)
             .join("\n\n---\n\n"),
         activities: rounds.flatMap((round) => round.activities),
+        planFiles: planFiles.length > 0 ? planFiles : undefined,
         durationMs: rounds.reduce((total, round) => total + round.durationMs, 0),
     };
 }

@@ -61,6 +61,17 @@ function formatDiffStats(diff: DelegationResult["diff"]): string | undefined {
   return `+${diff.added} -${diff.removed}`;
 }
 
+/** Format a single line listing saved/mirrored plan paths, or undefined when empty. */
+export function formatPlanFilesLine(
+  planFiles: readonly string[] | undefined,
+  singularLabel = "Plan file",
+  pluralLabel = "Plan files",
+): string | undefined {
+  if (!planFiles || planFiles.length === 0) return undefined;
+  const label = planFiles.length === 1 ? singularLabel : pluralLabel;
+  return `${label}: ${planFiles.join(", ")}`;
+}
+
 export type BuildContextContentOptions = {
   tagName: string;
   agentName: string;
@@ -76,6 +87,7 @@ export type BuildContextContentOptions = {
     | "diff"
     | "steeredNotes"
     | "readOnly"
+    | "planFiles"
   >;
   /** Explicit XML attributes; overrides default status/model/effort/readOnly attributes when provided. */
   attrs?: Record<string, string | undefined>;
@@ -108,7 +120,10 @@ export function buildContextContent(
     .filter(Boolean)
     .join(" ");
 
-  const metaLines: string[] = [...(options.metaLines ?? [])];
+  const metaLines: string[] = [];
+  const planLine = formatPlanFilesLine(result.planFiles);
+  if (planLine) metaLines.push(planLine);
+  metaLines.push(...(options.metaLines ?? []));
   if (result.steeredNotes && result.steeredNotes.length > 0) {
     metaLines.push(`Steering notes: ${result.steeredNotes.join(" | ")}`);
   }
