@@ -6,6 +6,13 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { type TSchema, Type } from "typebox";
 import {
+  buildCommandCompletions,
+  filterAgentCommands,
+  parseInlineCommand,
+  shouldSkipContextForTask,
+  showCommandPicker,
+} from "./commands.ts";
+import {
   buildContextContent,
   type ContextPreamble,
   ContextTracker,
@@ -23,6 +30,8 @@ import { SessionManager } from "./session.ts";
 import { combineSignals, isCancelledError } from "./transport.ts";
 import type {
   AgentAdapter,
+  AgentCommand,
+  AgentCommandApi,
   AgentSession,
   BaseToolParams,
   DelegationActivity,
@@ -31,6 +40,7 @@ import type {
   DelegationToolDetails,
   InitialPanelMeta,
   QuestionAnswersDisplay,
+  ResolvedAgentCommand,
   ReviewTarget,
   ToolTimerState,
 } from "./types.ts";
@@ -45,7 +55,7 @@ import {
 } from "./ui.ts";
 
 const DELEGATE_ACTION = "Delegate task...";
-const REVIEW_ACTION = "Run code review...";
+const DEFAULT_COMMANDS_ACTION = "Commands...";
 const SETTINGS_ACTION = "Settings...";
 const RESET_ACTION = "Reset session";
 
@@ -119,6 +129,15 @@ export function createAgentExtension<
         ? adapter.getSessionKey(cwd, state)
         : cwd;
       return manager.getOrCreate(key, () => adapter.createSession(cwd, state));
+    };
+
+    const ensureSession = async (
+      ctx: Pick<ExtensionCommandContext, "cwd" | "signal">,
+    ): Promise<TSession> => {
+      const session = await getWarmSession(ctx.cwd);
+      await session.ensureConnected(undefined, ctx.signal);
+      lastKnownSession = session;
+      return session;
     };
 
     const formatStatusText = (status: string): string =>
@@ -328,14 +347,16 @@ export function createAgentExtension<
           const session = selection.session;
           if (selection.ephemeral) ephemeralSession = session;
 
-          const preamble = reviewTarget
-            ? undefined
-            : contextTracker.prepare(
-                session,
-                ctx,
-                params.context ?? state.shareContext,
-                adapter.getSessionMessages,
-              );
+          const skipContext = shouldSkipContextForTask(taskLabel);
+          const preamble =
+            reviewTarget || skipContext
+              ? undefined
+              : contextTracker.prepare(
+                  session,
+                  ctx,
+                  params.context ?? state.shareContext,
+                  adapter.getSessionMessages,
+                );
 
           let result: DelegationResult;
           let dismissedQuestions = false;
@@ -602,6 +623,7 @@ export function createAgentExtension<
       slashOverride?: unknown;
       initialMeta?: InitialPanelMeta;
       questionAnswers?: QuestionAnswersDisplay;
+      skipContext?: boolean;
     }): Promise<DelegationResult | undefined> => {
       const {
         task,
@@ -610,14 +632,19 @@ export function createAgentExtension<
         slashOverride,
         initialMeta,
         questionAnswers,
+        skipContext,
       } = options;
       const session = await getWarmSession(ctx.cwd);
-      const preamble = contextTracker.prepare(
-        session,
-        ctx,
-        state.shareContext,
-        adapter.getSessionMessages,
-      );
+      const shouldSkipContext =
+        skipContext === true || shouldSkipContextForTask(task);
+      const preamble = shouldSkipContext
+        ? undefined
+        : contextTracker.prepare(
+            session,
+            ctx,
+            state.shareContext,
+            adapter.getSessionMessages,
+          );
       const prompt = withContext(task, preamble);
       const resolvedInitialMeta =
         initialMeta ??
@@ -662,6 +689,7 @@ export function createAgentExtension<
       options: {
         slashOverride?: unknown;
         initialMeta?: InitialPanelMeta;
+        skipContext?: boolean;
       } = {},
     ): Promise<void> => {
       if (adapter.postTurnQuestions) {
@@ -684,6 +712,7 @@ export function createAgentExtension<
               slashOverride: options.slashOverride,
               initialMeta: options.initialMeta,
               questionAnswers,
+              skipContext: roundIndex === 0 ? options.skipContext : undefined,
             }),
         });
         return;
@@ -695,6 +724,7 @@ export function createAgentExtension<
         ctx,
         slashOverride: options.slashOverride,
         initialMeta: options.initialMeta,
+        skipContext: options.skipContext,
       });
     };
 
@@ -740,9 +770,7 @@ export function createAgentExtension<
     const showSettings = async (
       ctx: ExtensionCommandContext,
     ): Promise<void> => {
-      const session = await getWarmSession(ctx.cwd);
-      await session.ensureConnected(undefined, ctx.signal);
-      lastKnownSession = session;
+      const session = await ensureSession(ctx);
 
       const fields = adapter.settings.buildFields(session, state);
       const values = await openAgentSettingsForm(ctx, fields, {
@@ -767,6 +795,224 @@ export function createAgentExtension<
       });
     };
 
+    const hasCommandsCapability = Boolean(adapter.commands || adapter.review);
+    const commandsMenuLabel =
+      adapter.commands?.menuLabel ?? DEFAULT_COMMANDS_ACTION;
+
+    const resolveAdapterCommands = (
+      session: TSession | undefined,
+    ): ResolvedAgentCommand<TSession, TState>[] => {
+      const rawCommands: AgentCommand<TSession, TState>[] = [];
+
+      const adapterBuiltins =
+        adapter.commands?.getBuiltinCommands?.({
+          activeSession: manager.getActiveSession(),
+          lastKnownSession,
+          state,
+        }) ?? [];
+
+      const hasCustomReview = adapterBuiltins.some((cmd) => {
+        const trimmed = cmd.name.trim();
+        const prefix = cmd.prefix ?? (trimmed.startsWith("$") ? "$" : "/");
+        return (
+          prefix === "/" &&
+          trimmed.replace(/^[/$]+/, "").toLowerCase() === "review"
+        );
+      });
+
+      if (adapter.review && !hasCustomReview) {
+        rawCommands.push({
+          name: "review",
+          prefix: "/",
+          description: "Run a code review",
+          group: "builtin",
+          input: "custom",
+          skipContext: true,
+          run: (api) => api.runReviewPicker(),
+        });
+      }
+
+      for (const cmd of adapterBuiltins) {
+        rawCommands.push({ ...cmd, group: "builtin" });
+      }
+
+      if (session && adapter.commands?.getDiscoveredCommands) {
+        for (const cmd of adapter.commands.getDiscoveredCommands(
+          session,
+          state,
+        )) {
+          rawCommands.push({
+            ...cmd,
+            group: cmd.group ?? "discovered",
+          });
+        }
+      }
+
+      return filterAgentCommands(rawCommands, {
+        denylist: adapter.commands?.denylist,
+        extraDenylist: adapter.commands?.extraDenylist,
+      });
+    };
+
+    const createCommandApi = (
+      ctx: ExtensionCommandContext,
+      wasSessionActive: boolean,
+    ): AgentCommandApi<TSession, TState> => ({
+      ctx,
+      state,
+      wasSessionActive,
+      runSlashTask: (task, opts) => runSlashTask(task, ctx, opts),
+      getActiveSession: () => manager.getActiveSession(),
+      ensureSession: () => ensureSession(ctx),
+      resetSession: () => manager.reset(),
+      async runReviewPicker() {
+        if (!adapter.review) return "continue";
+        if (!ctx.hasUI) {
+          ctx.ui.notify(
+            `${adapter.name} code review picker requires an interactive UI.`,
+            "warning",
+          );
+          return "done";
+        }
+        const target = await showReviewPicker(ctx, adapter.name);
+        if (!target) return "continue";
+        await runSlashReview(target, ctx);
+        return "done";
+      },
+      async runSlashReview(target) {
+        await runSlashReview(target, ctx);
+      },
+    });
+
+    const formatCommandEditorTitle = (
+      command: ResolvedAgentCommand<TSession, TState>,
+    ): string => {
+      if (command.argumentHint) {
+        return `${adapter.name} ${command.token} — ${command.argumentHint}:`;
+      }
+      if (command.input === "optional") {
+        return `${adapter.name} ${command.token} (leave blank to run without arguments):`;
+      }
+      return `${adapter.name} ${command.token}:`;
+    };
+
+    const executeResolvedCommand = async (
+      command: ResolvedAgentCommand<TSession, TState>,
+      args: string,
+      ctx: ExtensionCommandContext,
+      wasSessionActive: boolean,
+    ): Promise<"continue" | "done"> => {
+      if (command.run) {
+        const outcome = await command.run(
+          createCommandApi(ctx, wasSessionActive),
+          args,
+        );
+        return outcome === "continue" ? "continue" : "done";
+      }
+      const prompt = args ? `${command.token} ${args}` : command.token;
+      await runSlashTask(prompt, ctx, { skipContext: command.skipContext });
+      return "done";
+    };
+
+    const showCommandsMenu = async (
+      ctx: ExtensionCommandContext,
+    ): Promise<"continue" | "done"> => {
+      const wasSessionActive = Boolean(manager.getActiveSession());
+      const session = adapter.commands?.getDiscoveredCommands
+        ? await ensureSession(ctx)
+        : manager.getActiveSession();
+
+      for (;;) {
+        const commands = resolveAdapterCommands(session);
+        if (commands.length === 0) {
+          ctx.ui.notify(`No ${adapter.name} commands available.`, "info");
+          return "continue";
+        }
+
+        const picked = await showCommandPicker(ctx, commands, {
+          agentName: adapter.name,
+          signal: ctx.signal,
+        });
+        if (!picked) return "continue";
+
+        if (picked.input === "custom" || picked.input === "none") {
+          const outcome = await executeResolvedCommand(
+            picked,
+            "",
+            ctx,
+            wasSessionActive,
+          );
+          if (outcome === "done") return "done";
+          continue;
+        }
+
+        const drafted = await ctx.ui.editor(formatCommandEditorTitle(picked));
+        if (drafted === undefined) continue;
+        const trimmed = drafted.trim();
+        if (!trimmed && picked.input === "required") continue;
+
+        const outcome = await executeResolvedCommand(
+          picked,
+          trimmed,
+          ctx,
+          wasSessionActive,
+        );
+        if (outcome === "done") return "done";
+      }
+    };
+
+    const dispatchInlineCommand = async (
+      rawTask: string,
+      ctx: ExtensionCommandContext,
+    ): Promise<boolean> => {
+      if (!hasCommandsCapability) return false;
+      const parsed = parseInlineCommand(rawTask);
+      if (!parsed) return false;
+
+      const wasSessionActive = Boolean(manager.getActiveSession());
+      const findMatch = (
+        commands: readonly ResolvedAgentCommand<TSession, TState>[],
+      ) =>
+        commands.find(
+          (cmd) =>
+            cmd.prefix === parsed.prefix &&
+            cmd.name.toLowerCase() === parsed.name.toLowerCase(),
+        );
+
+      let matched = findMatch(
+        resolveAdapterCommands(manager.getActiveSession()),
+      );
+
+      if (
+        !matched &&
+        !manager.getActiveSession() &&
+        adapter.commands?.getDiscoveredCommands
+      ) {
+        const session = await ensureSession(ctx);
+        matched = findMatch(resolveAdapterCommands(session));
+      }
+
+      if (!matched) return false;
+
+      let commandArgs = parsed.args;
+      if (!commandArgs && matched.input === "required") {
+        if (!ctx.hasUI) {
+          ctx.ui.notify(
+            `Usage: /${adapter.commandName} ${matched.token} ${matched.argumentHint ?? "<args>"}`,
+            "warning",
+          );
+          return true;
+        }
+        const drafted = await ctx.ui.editor(formatCommandEditorTitle(matched));
+        const trimmed = drafted?.trim();
+        if (!trimmed) return true;
+        commandArgs = trimmed;
+      }
+
+      await executeResolvedCommand(matched, commandArgs, ctx, wasSessionActive);
+      return true;
+    };
+
     const showCommandMenu = async (
       ctx: ExtensionCommandContext,
     ): Promise<void> => {
@@ -779,8 +1025,8 @@ export function createAgentExtension<
         });
         const options = [
           DELEGATE_ACTION,
+          ...(hasCommandsCapability ? [commandsMenuLabel] : []),
           ...extraActions.map((action) => action.label),
-          ...(adapter.review ? [REVIEW_ACTION] : []),
           SETTINGS_ACTION,
           ...(manager.getActiveSession() ? [RESET_ACTION] : []),
         ];
@@ -796,12 +1042,9 @@ export function createAgentExtension<
           ctx.ui.notify(`${adapter.name} session reset.`, "info");
           continue;
         }
-        if (choice === REVIEW_ACTION && adapter.review) {
-          const target = await showReviewPicker(ctx, adapter.name);
-          if (target) {
-            await runSlashReview(target, ctx);
-            return;
-          }
+        if (choice === commandsMenuLabel && hasCommandsCapability) {
+          const outcome = await showCommandsMenu(ctx);
+          if (outcome === "done") return;
           continue;
         }
 
@@ -814,6 +1057,7 @@ export function createAgentExtension<
             state,
             runSlashTask: (task, opts) => runSlashTask(task, ctx, opts),
             getActiveSession: () => manager.getActiveSession(),
+            ensureSession: () => ensureSession(ctx),
             resetSession: () => manager.reset(),
           });
           if (outcome === "done") return;
@@ -833,6 +1077,17 @@ export function createAgentExtension<
 
     pi.registerCommand(adapter.commandName, {
       description: adapter.commandDescription,
+      ...(hasCommandsCapability
+        ? {
+            getArgumentCompletions: (argumentPrefix: string) =>
+              buildCommandCompletions(
+                resolveAdapterCommands(
+                  manager.getActiveSession() ?? lastKnownSession,
+                ),
+                argumentPrefix,
+              ),
+          }
+        : {}),
       handler: async (args, ctx) => {
         const task = args.trim();
         try {
@@ -842,6 +1097,9 @@ export function createAgentExtension<
             } else {
               ctx.ui.notify(`Usage: /${adapter.commandName} <task>`, "warning");
             }
+            return;
+          }
+          if (await dispatchInlineCommand(task, ctx)) {
             return;
           }
           await runSlashTask(task, ctx);

@@ -12,6 +12,21 @@ export {
   splitRecommended,
 } from "@pi-contrib/pi-tui";
 export {
+  buildCommandCompletions,
+  CommandPickerPanel,
+  type CommandPickerPanelOptions,
+  DEFAULT_DENYLISTED_COMMANDS,
+  DEFAULT_SKIP_CONTEXT_COMMANDS,
+  type FilterAgentCommandsOptions,
+  filterAgentCommands,
+  normalizeAgentCommand,
+  type ParsedInlineCommand,
+  parseInlineCommand,
+  type ShowCommandPickerOptions,
+  shouldSkipContextForTask,
+  showCommandPicker,
+} from "./commands.ts";
+export {
   type BuildContextContentOptions,
   buildContextContent,
   buildContextPreamble,
@@ -20,6 +35,7 @@ export {
   type ContextPreambleOptions,
   ContextTracker,
   formatContextLine,
+  isSlashCommandTask,
   truncateForLlm,
   withContext,
 } from "./context.ts";
@@ -63,6 +79,12 @@ export {
 } from "./transport.ts";
 export type {
   AgentAdapter,
+  AgentCommand,
+  AgentCommandApi,
+  AgentCommandGroup,
+  AgentCommandInput,
+  AgentCommandPrefix,
+  AgentCommandsCapability,
   AgentMenuAction,
   AgentMenuApi,
   AgentQuestion,
@@ -84,6 +106,7 @@ export type {
   PlanStepStatus,
   QuestionAnswer,
   QuestionAnswersDisplay,
+  ResolvedAgentCommand,
   ReviewTarget,
   RunReviewRequest,
   RunTurnRequest,

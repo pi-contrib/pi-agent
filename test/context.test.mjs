@@ -5,6 +5,7 @@ import {
   buildContextPreamble,
   ContextTracker,
   formatContextLine,
+  isSlashCommandTask,
   truncateForLlm,
   withContext,
 } from "../dist/index.js";
@@ -154,13 +155,31 @@ test("buildContextContent, withContext, truncateForLlm, and formatContextLine", 
   assert.match(xml, /Response:\nDone\./);
 
   assert.equal(withContext("do x", undefined), "do x");
+  const samplePreamble = {
+    text: "<pi_conversation>hi</pi_conversation>",
+    messageCount: 1,
+    omittedCount: 0,
+  };
   assert.equal(
-    withContext("do x", {
-      text: "<pi_conversation>hi</pi_conversation>",
-      messageCount: 1,
-      omittedCount: 0,
-    }),
+    withContext("do x", samplePreamble),
     "<pi_conversation>hi</pi_conversation>\n\nTask:\ndo x",
+  );
+  assert.equal(isSlashCommandTask("/plan add auth"), true);
+  assert.equal(isSlashCommandTask("/review-session"), true);
+  assert.equal(isSlashCommandTask("/etc/hosts"), false);
+  assert.equal(isSlashCommandTask("/src/index.ts check"), false);
+  assert.equal(isSlashCommandTask("normal task"), false);
+  assert.equal(
+    withContext("/plan add auth", samplePreamble),
+    "/plan add auth\n\n<pi_conversation>hi</pi_conversation>",
+  );
+  assert.equal(
+    withContext("/review-session", samplePreamble),
+    "/review-session\n\n<pi_conversation>hi</pi_conversation>",
+  );
+  assert.equal(
+    withContext("/etc/hosts check", samplePreamble),
+    "<pi_conversation>hi</pi_conversation>\n\nTask:\n/etc/hosts check",
   );
   assert.equal(
     formatContextLine({ contextMessages: 3, contextOmitted: 2 }),

@@ -21,6 +21,7 @@ function createHarness(adapterOverrides = {}) {
       return this.active;
     }
     async ensureConnected() {
+      if (this.active) return;
       this.active = true;
       sessionEvents.push(["connect", this.cwd]);
     }
@@ -208,4 +209,286 @@ test("createAgentExtension slash command publishes silent CustomMessage in RPC m
   assert.equal(h.sentMessages[0].options.triggerTurn, false);
   assert.equal(h.sentMessages[0].message.customType, "demo-delegation");
   assert.match(h.sentMessages[0].message.content, /<demo_delegation /);
+});
+
+test("createAgentExtension renders strict 4-item top menu with lazy Commands... and auto /review", async () => {
+  const seenPrompts = [];
+  const customRuns = [];
+  const h = createHarness({
+    async runTurn({ session, prompt }) {
+      await session.ensureConnected();
+      seenPrompts.push(prompt);
+      return {
+        text: `Echo: ${prompt}`,
+        status: "completed",
+        model: "demo-1",
+        activities: [],
+        durationMs: 10,
+      };
+    },
+    commands: {
+      getBuiltinCommands: () => [
+        {
+          name: "plan",
+          description: "Plan a task",
+          argumentHint: "<task>",
+          input: "required",
+          async run(api, args) {
+            customRuns.push(["plan", args, api.wasSessionActive]);
+            await api.runSlashTask(`PLAN: ${args}`);
+          },
+        },
+      ],
+      getDiscoveredCommands: () => [
+        { name: "exit", description: "Should be denylisted" },
+        { name: "compact", description: "Compact thread", input: "none" },
+        {
+          name: "grill-me",
+          description: "Interview me",
+          input: "optional",
+        },
+      ],
+    },
+  });
+
+  // Cold completions include built-ins without spawning the session
+  const coldCompletions = h.command.getArgumentCompletions("/");
+  assert.deepEqual(
+    coldCompletions?.map((c) => c.value),
+    ["/review", "/plan "],
+  );
+  assert.deepEqual(h.sessionEvents, []);
+
+  // Open bare /demo menu -> verify 4-item top menu (no Reset session while idle, no Run code review...)
+  const topMenus = [];
+  let menuCalls = 0;
+  let editorCalls = 0;
+  let pickerOpens = 0;
+
+  await h.command.handler("", {
+    cwd: "/tmp/proj",
+    hasUI: true,
+    mode: "tui",
+    ui: {
+      notify: (msg, level) => h.notifications.push([level, msg]),
+      select: async (_title, options) => {
+        topMenus.push(options);
+        menuCalls += 1;
+        // First open: select Commands..., second time: exit menu
+        return menuCalls === 1 ? "Commands..." : undefined;
+      },
+      custom: async (factory) => {
+        pickerOpens += 1;
+        // First time: CommandPickerPanel -> pick /plan, then Esc editor -> picker opens again -> pick /grill-me
+        let resolved;
+        const panel = factory(
+          { requestRender: () => {} },
+          {
+            fg: (_c, t) => t,
+            bg: (_c, t) => t,
+            bold: (t) => t,
+            italic: (t) => t,
+            underline: (t) => t,
+            strikethrough: (t) => t,
+          },
+          {
+            matches: (d, id) =>
+              (d === "\x1b" && id === "tui.select.cancel") ||
+              (d === "\r" && id === "tui.select.confirm") ||
+              (d === "\x1b[B" && id === "tui.select.down"),
+          },
+          (val) => {
+            resolved = val;
+          },
+        );
+        if (pickerOpens === 1) {
+          // Index 0 = /review, Index 1 = /plan
+          panel.handleInput("\x1b[B");
+          panel.handleInput("\r");
+          return resolved;
+        }
+        if (pickerOpens === 2) {
+          // Index 3 = /grill-me (/review, /plan, /compact, /grill-me)
+          panel.handleInput("\x1b[B");
+          panel.handleInput("\x1b[B");
+          panel.handleInput("\x1b[B");
+          panel.handleInput("\r");
+          return resolved;
+        }
+        // Live panel for runWithPanel
+        await new Promise((r) => setTimeout(r, 10));
+        return resolved;
+      },
+      editor: async () => {
+        editorCalls += 1;
+        // First editor call (for /plan): Esc -> loops back to picker
+        if (editorCalls === 1) return undefined;
+        // Second editor call (for /grill-me, input: "optional"): blank submit -> runs bare /grill-me
+        return "";
+      },
+    },
+  });
+
+  assert.deepEqual(topMenus[0], [
+    "Delegate task...",
+    "Commands...",
+    "Settings...",
+  ]);
+  // Opening Commands... lazily connected once
+  assert.deepEqual(h.sessionEvents, [["connect", "/tmp/proj"]]);
+  assert.equal(pickerOpens, 3); // 2 picker opens + 1 live panel
+  assert.deepEqual(seenPrompts, ["/grill-me"]);
+
+  // Warm completions now include discovered commands (minus denylisted /exit)
+  const warmCompletions = h.command.getArgumentCompletions("/");
+  assert.deepEqual(
+    warmCompletions?.map((c) => c.value),
+    ["/review", "/plan ", "/compact", "/grill-me "],
+  );
+});
+
+test("createAgentExtension dispatches inline /cmd and $skill commands, falls back on paths, and skips context for /compact", async () => {
+  const seenPrompts = [];
+  const compactRuns = [];
+  const skillRuns = [];
+
+  const h = createHarness({
+    createInitialState: () => ({ readOnly: false, shareContext: true }),
+    async runTurn({ session, prompt }) {
+      await session.ensureConnected();
+      seenPrompts.push(prompt);
+      return {
+        text: `Echo: ${prompt}`,
+        status: "completed",
+        model: "demo-1",
+        activities: [],
+        durationMs: 10,
+      };
+    },
+    commands: {
+      getBuiltinCommands: () => [
+        {
+          name: "compact",
+          description: "Compact session",
+          input: "none",
+          async run(api) {
+            compactRuns.push(api.wasSessionActive);
+          },
+        },
+      ],
+      getDiscoveredCommands: () => [
+        {
+          name: "$deploy",
+          description: "Deploy skill",
+          input: "optional",
+          async run(api, args) {
+            skillRuns.push([args, api.wasSessionActive]);
+            await api.runSlashTask(`SKILL deploy ${args}`);
+          },
+        },
+        {
+          name: "goal",
+          description: "Run a goal",
+          argumentHint: "<objective>",
+          input: "required",
+        },
+      ],
+    },
+  });
+
+  const makeCtx = () => ({
+    cwd: "/tmp/proj",
+    hasUI: true,
+    mode: "rpc",
+    ui: { notify: (msg, level) => h.notifications.push([level, msg]) },
+    sessionManager: {
+      buildSessionProjection: () => ({
+        messages: [{ role: "user", content: "earlier context", timestamp: 10 }],
+      }),
+    },
+  });
+
+  // 1. Cold inline built-in /compact reports wasSessionActive: false and does not spawn
+  await h.command.handler("/compact", makeCtx());
+  assert.deepEqual(compactRuns, [false]);
+  assert.deepEqual(h.sessionEvents, []);
+
+  // 2. Cold inline discovered $deploy lazily connects and runs custom handler
+  await h.command.handler("$deploy staging", makeCtx());
+  assert.deepEqual(skillRuns, [["staging", false]]);
+  assert.equal(h.sessionEvents.length, 1);
+
+  // 3. Warm inline /compact reports wasSessionActive: true
+  await h.command.handler("/compact", makeCtx());
+  assert.deepEqual(compactRuns, [false, true]);
+
+  // 4. Inline slash command with context enabled keeps /goal at index 0 and appends <pi_conversation>
+  const ctxWithNewMsg = {
+    cwd: "/tmp/proj",
+    hasUI: true,
+    mode: "rpc",
+    ui: { notify: (msg, level) => h.notifications.push([level, msg]) },
+    sessionManager: {
+      buildSessionProjection: () => ({
+        messages: [{ role: "user", content: "fresh context", timestamp: 20 }],
+      }),
+    },
+  };
+  await h.command.handler("/goal ship it", ctxWithNewMsg);
+  const goalPrompt = seenPrompts.at(-1);
+  assert.ok(goalPrompt?.startsWith("/goal ship it\n\n<pi_conversation>"));
+
+  // 5. File path like /etc/hosts falls back verbatim without mistaking it for a slash command
+  await h.command.handler("/etc/hosts inspect", makeCtx());
+  assert.equal(seenPrompts.at(-1), "/etc/hosts inspect");
+
+  // 6. Unmatched /unknown falls back verbatim
+  await h.command.handler("/unknown arg", makeCtx());
+  assert.equal(seenPrompts.at(-1), "/unknown arg");
+});
+
+test("createAgentExtension skips context and preserves watermark for /compact across slash and tool calls", async () => {
+  const seenPrompts = [];
+  const h = createHarness({
+    createInitialState: () => ({ readOnly: false, shareContext: true }),
+    async runTurn({ session, prompt }) {
+      await session.ensureConnected();
+      seenPrompts.push(prompt);
+      return {
+        text: "ok",
+        status: "completed",
+        model: "demo-1",
+        activities: [],
+        durationMs: 5,
+      };
+    },
+    commands: {
+      getDiscoveredCommands: () => [
+        { name: "compact", description: "Compact conversation", input: "none" },
+      ],
+    },
+  });
+
+  const ctx = {
+    cwd: "/tmp/proj",
+    hasUI: false,
+    mode: "print",
+    ui: { notify: () => {} },
+    sessionManager: {
+      buildSessionProjection: () => ({
+        messages: [
+          { role: "user", content: "important context", timestamp: 42 },
+        ],
+      }),
+    },
+  };
+
+  // Run /compact via tool call -> no <pi_conversation>, watermark NOT advanced
+  await h.tool.execute("t1", { task: "/compact" }, undefined, undefined, ctx);
+  assert.equal(seenPrompts[0], "/compact");
+
+  // Next normal tool call still receives the unshared "important context"
+  await h.tool.execute("t2", { task: "next task" }, undefined, undefined, ctx);
+  assert.match(seenPrompts[1], /<pi_conversation>[\s\S]*important context/);
+  assert.match(seenPrompts[1], /Task:\nnext task$/);
 });

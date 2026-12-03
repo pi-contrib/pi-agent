@@ -195,9 +195,26 @@ export function buildContextPreamble(messages, options = {}) {
         latestTimestamp,
     };
 }
-/** Prefix the task with shared conversation context, if any. */
+const SLASH_COMMAND_TASK_RE = /^\/[^\s/]+(?:\s|$)/;
+/**
+ * True when `task` begins with a single-segment slash command (e.g. `/plan foo`
+ * or `/compact`), excluding file paths with interior slashes like `/etc/hosts`.
+ */
+export function isSlashCommandTask(task) {
+    return SLASH_COMMAND_TASK_RE.test(task.trimStart());
+}
+/**
+ * Attach shared conversation context to `task`, if any.
+ * Slash commands stay at character 0 so external CLIs still parse them, with
+ * `<pi_conversation>` appended after the command line.
+ */
 export function withContext(task, preamble) {
-    return preamble ? `${preamble.text}\n\nTask:\n${task}` : task;
+    if (!preamble)
+        return task;
+    if (isSlashCommandTask(task)) {
+        return `${task}\n\n${preamble.text}`;
+    }
+    return `${preamble.text}\n\nTask:\n${task}`;
 }
 export function formatContextLine(details) {
     if (!details.contextMessages)

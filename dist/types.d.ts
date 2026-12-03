@@ -209,10 +209,68 @@ export type AgentMenuApi<TSession extends AgentSession, TState> = {
     runSlashTask(task: string, options?: {
         slashOverride?: unknown;
         initialMeta?: InitialPanelMeta;
+        skipContext?: boolean;
     }): Promise<void>;
     getActiveSession(): TSession | undefined;
+    /** Lazily connect and return the warm session for `ctx.cwd`. */
+    ensureSession(): Promise<TSession>;
     resetSession(): Promise<void>;
 };
+export type AgentCommandPrefix = "/" | "$";
+export type AgentCommandGroup = "builtin" | "discovered";
+export type AgentCommandInput = "none" | "optional" | "required" | "custom";
+export type AgentCommandApi<TSession extends AgentSession, TState> = AgentMenuApi<TSession, TState> & {
+    /** Whether a warm session was already active before this command was dispatched. */
+    wasSessionActive: boolean;
+    /** Open the review target picker and run a code review (when `adapter.review` is configured). */
+    runReviewPicker(): Promise<"continue" | "done">;
+    /** Run a code review directly against a resolved target (when `adapter.review` is configured). */
+    runSlashReview(target: ReviewTarget): Promise<void>;
+};
+export type AgentCommand<TSession extends AgentSession = AgentSession, TState = unknown> = {
+    /** Canonical command name without leading prefix (leading "/" or "$" is also accepted and normalized). */
+    name: string;
+    /** Invocation prefix. Defaults to "/" (or inferred from leading character of `name`). */
+    prefix?: AgentCommandPrefix;
+    /** Optional display label override in the picker. */
+    label?: string;
+    /** Short human-readable description shown in the picker and completions. */
+    description?: string;
+    /** Argument hint shown in the picker and editor prompt (e.g. "<task>", "[focus]"). */
+    argumentHint?: string;
+    /** Pin built-in workflows ahead of discovered backend commands/skills. Defaults to "discovered". */
+    group?: AgentCommandGroup;
+    /** How arguments are collected when picked from `Commands...` (or invoked bare inline). */
+    input?: AgentCommandInput;
+    /** Omit `<pi_conversation>` context even when `Share Pi conversation` is On. */
+    skipContext?: boolean;
+    /** Optional custom execution handler; defaults to `runSlashTask` with the formatted command prompt. */
+    run?(api: AgentCommandApi<TSession, TState>, args: string): Promise<"continue" | "done"> | Promise<void>;
+};
+export type ResolvedAgentCommand<TSession extends AgentSession = AgentSession, TState = unknown> = Omit<AgentCommand<TSession, TState>, "prefix" | "group" | "input" | "skipContext"> & {
+    prefix: AgentCommandPrefix;
+    /** Canonical invocation token including prefix (e.g. "/plan", "$my-skill"). */
+    token: string;
+    group: AgentCommandGroup;
+    input: AgentCommandInput;
+    skipContext: boolean;
+};
+export interface AgentCommandsCapability<TSession extends AgentSession, TState> {
+    /** Built-in workflows available even before a session connects; never denylisted and wins collisions. */
+    getBuiltinCommands?(api: {
+        activeSession: TSession | undefined;
+        lastKnownSession: TSession | undefined;
+        state: TState;
+    }): readonly AgentCommand<TSession, TState>[];
+    /** Dynamically discovered commands/skills from a connected (or last-known) session. */
+    getDiscoveredCommands?(session: TSession, state: TState): readonly AgentCommand<TSession, TState>[];
+    /** Additional command names (without prefix, case-insensitive) to exclude from discovered commands. */
+    extraDenylist?: readonly string[];
+    /** Replace `DEFAULT_DENYLISTED_COMMANDS` completely (pass `[]` to disable default denylisting). */
+    denylist?: readonly string[];
+    /** Optional menu item label override (default: "Commands..."). */
+    menuLabel?: string;
+}
 export type AgentMenuAction<TSession extends AgentSession, TState> = {
     label: string;
     run(api: AgentMenuApi<TSession, TState>): Promise<"continue" | "done">;
@@ -284,6 +342,8 @@ export interface AgentAdapter<TSession extends AgentSession, TState extends {
         /** Called when `review` is requested without `task` or with invalid fields; defaults to `resolveToolReviewTarget`. */
         getInitialPanelMeta?(session: TSession, state: TState): InitialPanelMeta;
     };
+    /** Optional built-in and dynamically discovered slash/skill commands capability. */
+    commands?: AgentCommandsCapability<TSession, TState>;
     /** Optional post-turn multi-round question loop (e.g. Antigravity's ask_question tool). */
     postTurnQuestions?: {
         skipAnswer: string;

@@ -39,7 +39,16 @@ export declare function buildContextContent(options: BuildContextContentOptions)
  * `sinceTimestamp` were already shared with the warm session and are skipped.
  */
 export declare function buildContextPreamble(messages: readonly unknown[], options?: ContextPreambleOptions): ContextPreamble | undefined;
-/** Prefix the task with shared conversation context, if any. */
+/**
+ * True when `task` begins with a single-segment slash command (e.g. `/plan foo`
+ * or `/compact`), excluding file paths with interior slashes like `/etc/hosts`.
+ */
+export declare function isSlashCommandTask(task: string): boolean;
+/**
+ * Attach shared conversation context to `task`, if any.
+ * Slash commands stay at character 0 so external CLIs still parse them, with
+ * `<pi_conversation>` appended after the command line.
+ */
 export declare function withContext(task: string, preamble: ContextPreamble | undefined): string;
 export declare function formatContextLine(details: {
     contextMessages?: number;
