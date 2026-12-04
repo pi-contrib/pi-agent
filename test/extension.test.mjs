@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { AgentError, createAgentExtension, question } from "../dist/index.js";
+import { AgentError, createAgentExtension } from "../dist/index.js";
 
 function createHarness(adapterOverrides = {}) {
   let tool;
@@ -87,14 +87,31 @@ function createHarness(adapterOverrides = {}) {
     },
     steering: { promptTitle: "Steer Demo:" },
     settings: {
-      buildFields: (_session, state) => ({
-        shareContext: question.confirm({
-          prompt: "Share Pi conversation",
-          default: state.shareContext,
-        }),
+      filePath: false,
+      getItems: ({ state }) => [
+        {
+          kind: "cycle",
+          id: "shareContext",
+          label: "Share Pi conversation",
+          currentValue: state.shareContext ? "On" : "Off",
+          options: [
+            { value: "off", label: "Off" },
+            { value: "on", label: "On" },
+          ],
+          onSelect(value, { state: s }) {
+            s.shareContext = value === "on";
+          },
+        },
+      ],
+      serialize: (state) => ({
+        readOnly: state.readOnly,
+        shareContext: state.shareContext,
       }),
-      applyValues: async ({ values, state }) => {
-        state.shareContext = Boolean(values.shareContext);
+      hydrate: (state, data) => {
+        if (typeof data.readOnly === "boolean") state.readOnly = data.readOnly;
+        if (typeof data.shareContext === "boolean") {
+          state.shareContext = data.shareContext;
+        }
       },
     },
     describeStatus: ({ activeSession, state }) =>
@@ -570,5 +587,191 @@ test("createAgentExtension materializes planArtifacts into .agents/plans/ for sl
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("createAgentExtension persists global settings to XDG file across restarts and session switches while resetting session-only state", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-ext-settings-"));
+  const settingsFile = join(dir, "demo.json");
+
+  try {
+    const buildWithPersistence = () =>
+      createHarness({
+        createInitialState: () => ({
+          readOnly: false,
+          shareContext: false,
+          sessionPersona: undefined,
+        }),
+        describeStatus: ({ activeSession, state }) =>
+          [
+            "Demo",
+            state.sessionPersona ? `@${state.sessionPersona}` : undefined,
+            state.readOnly ? "Read-only" : "Ask",
+            state.shareContext ? "+ctx" : "no-ctx",
+            activeSession ? "active" : "idle",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        settings: {
+          filePath: settingsFile,
+          getItems: ({ state }) => [
+            {
+              kind: "cycle",
+              id: "permissions",
+              label: "Permissions",
+              currentValue: state.readOnly ? "Read-only" : "Ask",
+              options: [
+                { value: "ask", label: "Ask" },
+                { value: "readOnly", label: "Read-only" },
+              ],
+              onSelect(value, { state: s }) {
+                s.readOnly = value === "readOnly";
+              },
+            },
+            {
+              kind: "cycle",
+              id: "persona",
+              label: "Persona",
+              currentValue: state.sessionPersona ?? "None",
+              options: [
+                { value: "none", label: "None" },
+                { value: "explore", label: "Explore" },
+              ],
+              onSelect(value, { state: s }) {
+                s.sessionPersona = value === "none" ? undefined : "Explore";
+              },
+            },
+            {
+              kind: "cycle",
+              id: "shareContext",
+              label: "Share Pi conversation",
+              currentValue: state.shareContext ? "On" : "Off",
+              options: [
+                { value: "off", label: "Off" },
+                { value: "on", label: "On" },
+              ],
+              onSelect(value, { state: s }) {
+                s.shareContext = value === "on";
+              },
+            },
+          ],
+          serialize: (state) => ({
+            permissions: state.readOnly ? "readOnly" : "ask",
+            shareContext: state.shareContext,
+          }),
+          hydrate: (state, data) => {
+            if (data.permissions === "readOnly" || data.permissions === "ask") {
+              state.readOnly = data.permissions === "readOnly";
+            }
+            if (typeof data.shareContext === "boolean") {
+              state.shareContext = data.shareContext;
+            }
+          },
+        },
+      });
+
+    const h1 = buildWithPersistence();
+    const menus1 = [];
+    let openCount = 0;
+
+    await h1.command.handler("", {
+      cwd: "/tmp/proj",
+      hasUI: true,
+      mode: "tui",
+      ui: {
+        notify: () => {},
+        select: async (title) => {
+          menus1.push(title);
+          openCount += 1;
+          return openCount === 1 ? "Settings..." : undefined;
+        },
+        custom: async (factory) => {
+          let resolved;
+          const panel = factory(
+            { requestRender: () => {} },
+            {
+              fg: (_c, t) => t,
+              bg: (_c, t) => t,
+              bold: (t) => t,
+              italic: (t) => t,
+              underline: (t) => t,
+              strikethrough: (t) => t,
+            },
+            undefined,
+            (val) => {
+              resolved = val;
+            },
+          );
+          panel.handleInput(" "); // Permissions -> Read-only
+          panel.handleInput("\x1b[B"); // Persona
+          panel.handleInput(" "); // Persona -> Explore (session-only)
+          panel.handleInput("\x1b[B"); // Share Pi conversation
+          panel.handleInput(" "); // Share Pi conversation -> On
+          panel.handleInput("\x1b"); // Close settings
+          return resolved;
+        },
+      },
+    });
+
+    // Opening Settings and toggling static rows never spawned the session!
+    assert.deepEqual(h1.sessionEvents, []);
+    assert.equal(menus1[0], "Demo · Ask · no-ctx · idle");
+    assert.equal(menus1[1], "Demo · @Explore · Read-only · +ctx · idle");
+
+    // On /new session_start, persisted settings remain while sessionPersona resets!
+    await h1.lifecycle.get("session_start")({ reason: "new" });
+    const menusAfterNew = [];
+    await h1.command.handler("", {
+      cwd: "/tmp/proj",
+      hasUI: true,
+      mode: "tui",
+      ui: {
+        notify: () => {},
+        select: async (title) => {
+          menusAfterNew.push(title);
+          return undefined;
+        },
+      },
+    });
+    assert.equal(menusAfterNew[0], "Demo · Read-only · +ctx · idle");
+
+    // Brand-new extension instance loads persisted settings from disk immediately.
+    const h2 = buildWithPersistence();
+    const menus2 = [];
+    await h2.command.handler("", {
+      cwd: "/tmp/proj",
+      hasUI: true,
+      mode: "tui",
+      ui: {
+        notify: () => {},
+        select: async (title) => {
+          menus2.push(title);
+          return undefined;
+        },
+      },
+    });
+    assert.equal(menus2[0], "Demo · Read-only · +ctx · idle");
+
+    // /reload notices changes written by another Pi instance.
+    writeFileSync(
+      settingsFile,
+      JSON.stringify({ permissions: "ask", shareContext: false }),
+    );
+    await h2.lifecycle.get("session_start")({ reason: "reload" });
+    await h2.command.handler("", {
+      cwd: "/tmp/proj",
+      hasUI: true,
+      mode: "rpc",
+      ui: {
+        notify: () => {},
+        select: async (title) => {
+          menus2.push(title);
+          return undefined;
+        },
+      },
+    });
+    assert.equal(menus2.at(-1), "Demo · Ask · no-ctx · idle");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

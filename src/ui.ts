@@ -15,12 +15,6 @@ import {
   type TUI,
   truncateToWidth,
 } from "@earendil-works/pi-tui";
-import {
-  type AskContext,
-  askQuestions,
-  defineQuestions,
-  type QuestionSchema,
-} from "@pi-contrib/pi-tui";
 import { formatContextLine, formatPlanFilesLine } from "./context.ts";
 import type {
   BaseToolParams,
@@ -963,29 +957,6 @@ export function printDelegationResult(options: {
   }
   console.log("");
   console.log(responseText);
-}
-
-/** Open a `@pi-contrib/pi-tui` `form` layout settings screen with RPC fallback. */
-export async function openAgentSettingsForm(
-  ctx: AskContext,
-  fields: QuestionSchema,
-  options: {
-    title: string;
-    description?: string;
-    blockedMessage?: string;
-    signal?: AbortSignal;
-  },
-): Promise<Record<string, unknown> | undefined> {
-  const schema = defineQuestions(fields);
-  const result = await askQuestions(ctx, schema, {
-    layout: "form",
-    title: options.title,
-    description: options.description,
-    blockedMessage: options.blockedMessage,
-    signal: options.signal,
-  });
-  if (result.status !== "completed") return undefined;
-  return result.values as Record<string, unknown>;
 }
 
 /** Present a permission/approval selection prompt in Pi with `blockedKind: "permission"`. */

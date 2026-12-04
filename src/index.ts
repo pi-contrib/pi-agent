@@ -75,6 +75,17 @@ export {
 } from "./review.ts";
 export { SessionManager } from "./session.ts";
 export {
+  AgentSettingsPanel,
+  type AgentSettingsPanelOptions,
+  LazySelectSubmenu,
+  type LazySelectSubmenuOptions,
+  loadAgentSettings,
+  resolveAgentSettingsPath,
+  type ShowAgentSettingsOptions,
+  saveAgentSettings,
+  showAgentSettings,
+} from "./settings.ts";
+export {
   AgentError,
   combineSignals,
   DEFAULT_MAX_DIFF_CHARS,
@@ -97,11 +108,17 @@ export type {
   AgentCommandInput,
   AgentCommandPrefix,
   AgentCommandsCapability,
+  AgentCycleSetting,
   AgentMenuAction,
   AgentMenuApi,
   AgentQuestion,
   AgentQuestionOption,
+  AgentSelectSetting,
   AgentSession,
+  AgentSettingChangeContext,
+  AgentSettingItem,
+  AgentSettingOption,
+  AgentSettingsCapability,
   BaseToolParams,
   ContextMeta,
   DelegationActivity,
@@ -144,7 +161,6 @@ export {
   getToolTimerText,
   type HeaderColor,
   MarkdownPreviewComponent,
-  openAgentSettingsForm,
   printDelegationResult,
   promptPermissionSelect,
   renderMessageCard,

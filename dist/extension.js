@@ -6,8 +6,9 @@ import { PlanStore } from "./plans.js";
 import { mergeDelegationRounds, runDelegationLoop } from "./questions.js";
 import { formatReviewTargetLabel, resolveToolReviewTarget, reviewTargetSchema, showReviewPicker, } from "./review.js";
 import { SessionManager } from "./session.js";
+import { loadAgentSettings, resolveAgentSettingsPath, saveAgentSettings, showAgentSettings, } from "./settings.js";
 import { combineSignals, isCancelledError } from "./transport.js";
-import { AgentLivePanel, formatDiffBadge, openAgentSettingsForm, printDelegationResult, renderMessageCard, renderToolCall, renderToolResult, } from "./ui.js";
+import { AgentLivePanel, formatDiffBadge, printDelegationResult, renderMessageCard, renderToolCall, renderToolResult, } from "./ui.js";
 const DELEGATE_ACTION = "Delegate task...";
 const DEFAULT_COMMANDS_ACTION = "Commands...";
 const SETTINGS_ACTION = "Settings...";
@@ -47,8 +48,8 @@ function toDetails(taskLabel, result, responseText, options = {}) {
 /**
  * Create a Pi extension from a capability-driven external-agent adapter.
  * Wires lifecycle hooks, warm session management, tool + slash command,
- * bare action menu, `pi-tui` settings form, live streaming panel, and
- * silent `CustomMessage` injection.
+ * bare action menu, `SettingsList` settings panel with XDG persistence,
+ * live streaming panel, and silent `CustomMessage` injection.
  */
 export function createAgentExtension(adapter) {
     return function agentExtension(pi) {
@@ -58,7 +59,32 @@ export function createAgentExtension(adapter) {
             excludeCustomType: adapter.customMessageType,
         });
         const planStore = new PlanStore();
-        let state = adapter.createInitialState();
+        const getSettingsFilePath = () => {
+            if (adapter.settings.filePath === false)
+                return undefined;
+            if (typeof adapter.settings.filePath === "string") {
+                return adapter.settings.filePath;
+            }
+            return resolveAgentSettingsPath(adapter.settings.fileName ?? adapter.commandName);
+        };
+        const loadPersistedState = () => {
+            const nextState = adapter.createInitialState();
+            const filePath = getSettingsFilePath();
+            if (filePath) {
+                const persisted = loadAgentSettings(filePath);
+                if (persisted) {
+                    adapter.settings.hydrate(nextState, persisted);
+                }
+            }
+            return nextState;
+        };
+        const persistState = () => {
+            const filePath = getSettingsFilePath();
+            if (!filePath)
+                return;
+            saveAgentSettings(filePath, adapter.settings.serialize(state));
+        };
+        let state = loadPersistedState();
         let lastKnownSession;
         const materializeResultPlans = async (session, cwd, taskLabel, result) => {
             const artifacts = result.planArtifacts;
@@ -82,9 +108,6 @@ export function createAgentExtension(adapter) {
                 planFiles: mergedPlanFiles.length > 0 ? mergedPlanFiles : undefined,
             };
         };
-        const resetStickyPreferences = () => {
-            state = adapter.createInitialState();
-        };
         const getWarmSession = async (cwd) => {
             const key = adapter.getSessionKey
                 ? adapter.getSessionKey(cwd, state)
@@ -101,7 +124,7 @@ export function createAgentExtension(adapter) {
         const emptyResponseText = (status) => `(${adapter.name}: ${formatStatusText(status)}.)`;
         pi.on("session_start", async (event) => {
             if (event.reason !== "startup") {
-                resetStickyPreferences();
+                state = loadPersistedState();
                 await manager.reset();
             }
         });
@@ -111,7 +134,6 @@ export function createAgentExtension(adapter) {
             }
         });
         pi.on("session_shutdown", async () => {
-            resetStickyPreferences();
             await manager.reset();
         });
         pi.registerMessageRenderer(adapter.customMessageType, (message, { expanded, outputPad, keyHint }, theme) => {
@@ -561,25 +583,29 @@ export function createAgentExtension(adapter) {
             publishSlashResult(taskLabel, result, ctx);
         };
         const showSettings = async (ctx) => {
-            const session = await ensureSession(ctx);
-            const fields = adapter.settings.buildFields(session, state);
-            const values = await openAgentSettingsForm(ctx, fields, {
+            await showAgentSettings(ctx, {
+                agentName: adapter.name,
                 title: adapter.settings.title ?? `${adapter.name} settings`,
                 description: adapter.settings.description ??
-                    `Sticky for this Pi session · defaults for the ${adapter.tool.name} tool`,
+                    `Saved globally · defaults for /${adapter.commandName} and the ${adapter.tool.name} tool`,
                 blockedMessage: adapter.settings.blockedMessage ??
                     `Configuring ${adapter.name} settings`,
                 signal: ctx.signal,
-            });
-            if (!values)
-                return;
-            await adapter.settings.applyValues({
-                values,
-                session,
-                state,
-                signal: ctx.signal,
-                resetSession: () => manager.reset(),
-                notifyError: (message) => ctx.ui.notify(message, "error"),
+                getItems: () => adapter.settings.getItems({
+                    state,
+                    activeSession: manager.getActiveSession(),
+                    lastKnownSession,
+                }),
+                getChangeContext: (signal = ctx.signal) => ({
+                    state,
+                    activeSession: manager.getActiveSession(),
+                    lastKnownSession,
+                    signal,
+                    ensureSession: () => ensureSession({ cwd: ctx.cwd, signal }),
+                    resetSession: () => manager.reset(),
+                    notifyError: (message) => ctx.ui.notify(message, "error"),
+                }),
+                persist: persistState,
             });
         };
         const hasCommandsCapability = Boolean(adapter.commands || adapter.review);
@@ -803,7 +829,7 @@ export function createAgentExtension(adapter) {
                 const task = args.trim();
                 try {
                     if (!task) {
-                        if (ctx.mode === "tui" && ctx.hasUI) {
+                        if (ctx.hasUI && (ctx.mode === "tui" || ctx.mode === "rpc")) {
                             await showCommandMenu(ctx);
                         }
                         else {
