@@ -1,6 +1,5 @@
 import { type KeybindingsManager, type Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, type TUI } from "@earendil-works/pi-tui";
-import { type AskContext, type QuestionSchema } from "@pi-contrib/pi-tui";
 import type { BaseToolParams, DelegationActivity, DelegationContext, DelegationDetails, DelegationResult, DelegationToolDetails, HeaderBadge, InitialPanelMeta, PlanStep, QuestionAnswersDisplay, TokenUsageSummary, ToolTimerState, TurnDiffSummary } from "./types.ts";
 export declare function formatDuration(ms: number): string;
 export declare function formatCompactLine(text: string, maxLength?: number): string;
@@ -115,13 +114,6 @@ export declare function printDelegationResult(options: {
     hasContext: boolean;
     formatStatus?: (status: string) => string;
 }): void;
-/** Open a `@pi-contrib/pi-tui` `form` layout settings screen with RPC fallback. */
-export declare function openAgentSettingsForm(ctx: AskContext, fields: QuestionSchema, options: {
-    title: string;
-    description?: string;
-    blockedMessage?: string;
-    signal?: AbortSignal;
-}): Promise<Record<string, unknown> | undefined>;
 /** Present a permission/approval selection prompt in Pi with `blockedKind: "permission"`. */
 export declare function promptPermissionSelect<TDecision>(ctx: DelegationContext, options: {
     title: string;

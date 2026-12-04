@@ -1,6 +1,5 @@
 import { DynamicBorder, getMarkdownTheme, truncateToVisualLines, } from "@earendil-works/pi-coding-agent";
 import { Box, Container, Markdown, Spacer, Text, truncateToWidth, } from "@earendil-works/pi-tui";
-import { askQuestions, defineQuestions, } from "@pi-contrib/pi-tui";
 import { formatContextLine, formatPlanFilesLine } from "./context.js";
 const TOOL_PREVIEW_LINES = 15;
 const LIVE_PREVIEW_LINES = 6;
@@ -675,20 +674,6 @@ export function printDelegationResult(options) {
     }
     console.log("");
     console.log(responseText);
-}
-/** Open a `@pi-contrib/pi-tui` `form` layout settings screen with RPC fallback. */
-export async function openAgentSettingsForm(ctx, fields, options) {
-    const schema = defineQuestions(fields);
-    const result = await askQuestions(ctx, schema, {
-        layout: "form",
-        title: options.title,
-        description: options.description,
-        blockedMessage: options.blockedMessage,
-        signal: options.signal,
-    });
-    if (result.status !== "completed")
-        return undefined;
-    return result.values;
 }
 /** Present a permission/approval selection prompt in Pi with `blockedKind: "permission"`. */
 export async function promptPermissionSelect(ctx, options) {

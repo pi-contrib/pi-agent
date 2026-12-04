@@ -1,6 +1,6 @@
 # Pi Agent
 
-> Build external coding-agent delegation extensions for [Pi](https://pi.dev) — shared lifecycle runtime, live TUI streaming panel, conversation context sharing, `pi-tui` settings & question panels, code review pickers, and stdio transport utilities.
+> Build external coding-agent delegation extensions for [Pi](https://pi.dev) — shared lifecycle runtime, live TUI streaming panel, conversation context sharing, native persistent settings and `pi-tui` question panels, code review pickers, and stdio transport utilities.
 
 [![CI](https://github.com/pi-contrib/pi-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/pi-contrib/pi-agent/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/pi-contrib/pi-agent)](https://github.com/pi-contrib/pi-agent/releases/latest)
@@ -19,11 +19,7 @@ Not to be confused with Pi's own core runtime (`@earendil-works/pi-agent-core`).
 Implement a thin `AgentAdapter` around your CLI protocol client and pass it to `createAgentExtension()`:
 
 ```ts
-import {
-  createAgentExtension,
-  promptPermissionSelect,
-  question,
-} from "@pi-contrib/pi-agent";
+import { createAgentExtension } from "@pi-contrib/pi-agent";
 
 export default createAgentExtension({
   name: "MyAgent",
@@ -58,25 +54,24 @@ export default createAgentExtension({
     });
   },
   settings: {
-    buildFields: (_session, state) => ({
-      permissions: question.select({
-        prompt: "Permissions",
+    getItems: ({ state }) => [
+      {
+        kind: "cycle",
+        id: "permissions",
+        label: "Permissions",
+        currentValue: state.readOnly ? "Read-only" : "Ask",
         options: [
           { value: "ask", label: "Ask" },
           { value: "readOnly", label: "Read-only" },
         ],
-        default: state.readOnly ? "readOnly" : "ask",
-      }),
-      shareContext: question.confirm({
-        prompt: "Share Pi conversation",
-        yesLabel: "On",
-        noLabel: "Off",
-        default: state.shareContext,
-      }),
-    }),
-    applyValues: async ({ values, state }) => {
-      state.readOnly = values.permissions === "readOnly";
-      state.shareContext = Boolean(values.shareContext);
+        onSelect(value, { state }) {
+          state.readOnly = value === "readOnly";
+        },
+      },
+    ],
+    serialize: (state) => ({ readOnly: state.readOnly }),
+    hydrate(state, data) {
+      if (typeof data.readOnly === "boolean") state.readOnly = data.readOnly;
     },
   },
 });
@@ -86,9 +81,10 @@ export default createAgentExtension({
 
 | Module | Key Exports | Purpose |
 | --- | --- | --- |
-| **Extension Runtime** | `createAgentExtension`, `SessionManager` | Wires `session_start` / `session_tree` / `session_shutdown`, lazy warm sessions, sequential Pi tool, strict 4-item `/cmd` menu, `pi-tui` form settings, live streaming panel, print mode, and silent `CustomMessage` injection (`triggerTurn: false`). |
+| **Extension Runtime** | `createAgentExtension`, `SessionManager` | Wires `session_start` / `session_tree` / `session_shutdown`, lazy warm sessions, sequential Pi tool, strict 4-item `/cmd` menu, persistent settings, live streaming panel, print mode, and silent `CustomMessage` injection (`triggerTurn: false`). |
 | **Agent Commands** | `CommandPickerPanel`, `showCommandPicker`, `filterAgentCommands`, `buildCommandCompletions`, `parseInlineCommand`, `DEFAULT_DENYLISTED_COMMANDS` | Shared `Commands...` searchable TUI picker (`Input` + `SelectList` + `fuzzyFilter`, RPC fallback), `/` and `$` command/skill normalization & denylisting, 4-way argument collection, first-class inline dispatch, and non-blocking `getArgumentCompletions`. |
-| **UI & Formatting** | `AgentLivePanel`, `renderMessageCard`, `renderToolCall`, `renderToolResult`, `getToolTimerText`, `MarkdownPreviewComponent`, `openAgentSettingsForm`, `promptPermissionSelect`, `printDelegationResult` | Spinner + `Ctrl+O` step/plan expand + `Enter` steering + `Esc` cancel; single-box Markdown cards with diff stats, token badges, and USD cost; leak-safe live tool timers; RPC dialog fallbacks. |
+| **Settings** | `AgentSettingsCapability`, `AgentSettingsPanel`, `LazySelectSubmenu`, `showAgentSettings` | Native list with inline toggles, lazy searchable submenus, and direct selection in RPC. Changes save immediately to `$XDG_CONFIG_HOME/pi/<command>.json` (default `~/.config/pi/<command>.json`). |
+| **UI & Formatting** | `AgentLivePanel`, `renderMessageCard`, `renderToolCall`, `renderToolResult`, `getToolTimerText`, `MarkdownPreviewComponent`, `promptPermissionSelect`, `printDelegationResult` | Spinner + `Ctrl+O` step/plan expand + `Enter` steering + `Esc` cancel; single-box Markdown cards with diff stats, token badges, and USD cost; leak-safe live tool timers; RPC dialog fallbacks. |
 | **Context Sharing** | `buildContextPreamble`, `ContextTracker`, `withContext`, `isSlashCommandTask`, `buildContextContent`, `truncateForLlm`, `formatContextLine` | Bounded (~24k chars), secret-redacted, incremental Pi conversation transcript sharing per warm session (with slash-command-safe ordering and `skipContext` support), plus 50 KB-safe LLM output truncation. |
 | **Interactive Questions** | `collectAgentQuestions`, `buildQuestionField`, `runDelegationLoop`, `mergeDelegationRounds`, `formatQuestionAnswers` | Bottom-docked `@pi-contrib/pi-tui` question panels (including native `secret: true` masked inputs) with automatic RPC fallback, supporting both mid-turn callbacks and post-turn multi-round loops. |
 | **Code Reviews** | `reviewTargetSchema`, `resolveToolReviewTarget`, `formatReviewTargetLabel`, `listGitBranches`, `listRecentCommits`, `showReviewPicker` | Shared git branch/commit discovery and interactive target picker (`uncommittedChanges`, `baseBranch`, `commit`, `custom`) for adapters that opt into `review`. |

@@ -1,5 +1,4 @@
 import type { ExtensionCommandContext, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import type { QuestionSchema } from "@pi-contrib/pi-tui";
 import type { TSchema } from "typebox";
 import type { PlanArtifactInput } from "./plans.ts";
 export type { PlanArtifactInput };
@@ -278,6 +277,72 @@ export interface AgentCommandsCapability<TSession extends AgentSession, TState> 
     /** Optional menu item label override (default: "Commands..."). */
     menuLabel?: string;
 }
+export type AgentSettingOption<TValue extends string = string> = {
+    value: TValue;
+    label: string;
+    description?: string;
+};
+export type AgentSettingChangeContext<TSession extends AgentSession = AgentSession, TState = unknown> = {
+    state: TState;
+    activeSession: TSession | undefined;
+    lastKnownSession: TSession | undefined;
+    signal: AbortSignal | undefined;
+    ensureSession: () => Promise<TSession>;
+    resetSession: () => Promise<void>;
+    notifyError: (message: string) => void;
+};
+export type AgentCycleSetting<TSession extends AgentSession = AgentSession, TState = unknown> = {
+    kind: "cycle";
+    id: string;
+    label: string;
+    description?: string;
+    /** Display value shown in the SettingsList right column (matches one of `options[].label`). */
+    currentValue: string;
+    options: readonly AgentSettingOption[];
+    onSelect(value: string, ctx: AgentSettingChangeContext<TSession, TState>): Promise<void> | void;
+};
+export type AgentSelectSetting<TSession extends AgentSession = AgentSession, TState = unknown> = {
+    kind: "select";
+    id: string;
+    label: string;
+    description?: string;
+    /** Display value shown in the SettingsList right column (e.g. "Default (GPT-5.4)"). */
+    currentValue: string;
+    /** Raw option value preselected inside the submenu. */
+    currentOptionValue: string;
+    submenuTitle?: string;
+    submenuDescription?: string;
+    searchable?: boolean;
+    loadingText?: string;
+    /** Return options synchronously when static or cached; return `undefined` to trigger `loadOptions`. */
+    getCachedOptions?(): readonly AgentSettingOption[] | undefined;
+    /** Lazily connect/discover options when not cached. */
+    loadOptions(api: {
+        ensureSession: () => Promise<TSession>;
+        signal: AbortSignal | undefined;
+    }): Promise<readonly AgentSettingOption[]>;
+    onSelect(value: string, ctx: AgentSettingChangeContext<TSession, TState>): Promise<void> | void;
+};
+export type AgentSettingItem<TSession extends AgentSession = AgentSession, TState = unknown> = AgentCycleSetting<TSession, TState> | AgentSelectSetting<TSession, TState>;
+export interface AgentSettingsCapability<TSession extends AgentSession, TState> {
+    title?: string;
+    description?: string;
+    blockedMessage?: string;
+    /** Filename stem under `$XDG_CONFIG_HOME/pi/<fileName>.json` (defaults to `adapter.commandName`). */
+    fileName?: string;
+    /** Explicit settings file path override, or `false` to disable disk persistence (e.g. in tests). */
+    filePath?: string | false;
+    /** Build current settings rows synchronously without spawning a session. */
+    getItems(api: {
+        state: TState;
+        activeSession: TSession | undefined;
+        lastKnownSession: TSession | undefined;
+    }): readonly AgentSettingItem<TSession, TState>[];
+    /** Serialize the persisted subset of `state` to a JSON-safe object. */
+    serialize(state: TState): Record<string, unknown>;
+    /** Hydrate persisted settings onto a freshly created initial state (ignoring invalid/unknown fields). */
+    hydrate(state: TState, data: Record<string, unknown>): void;
+}
 export type AgentMenuAction<TSession extends AgentSession, TState> = {
     label: string;
     run(api: AgentMenuApi<TSession, TState>): Promise<"continue" | "done">;
@@ -365,21 +430,8 @@ export interface AgentAdapter<TSession extends AgentSession, TState extends {
         promptTitle?: string;
         placeholder?: string;
     };
-    /** Settings screen powered by `@pi-contrib/pi-tui`'s `form` layout. */
-    settings: {
-        title?: string;
-        description?: string;
-        blockedMessage?: string;
-        buildFields(session: TSession, state: TState): QuestionSchema;
-        applyValues(args: {
-            values: Record<string, unknown>;
-            session: TSession;
-            state: TState;
-            signal: AbortSignal | undefined;
-            resetSession: () => Promise<void>;
-            notifyError: (message: string) => void;
-        }): Promise<void>;
-    };
+    /** Native `SettingsList` settings screen with XDG JSON persistence. */
+    settings: AgentSettingsCapability<TSession, TState>;
     /** Status title shown in the bare `/cmd` action menu. */
     describeStatus(api: {
         activeSession: TSession | undefined;

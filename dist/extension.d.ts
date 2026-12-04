@@ -4,8 +4,8 @@ import type { AgentAdapter, AgentSession, BaseToolParams } from "./types.ts";
 /**
  * Create a Pi extension from a capability-driven external-agent adapter.
  * Wires lifecycle hooks, warm session management, tool + slash command,
- * bare action menu, `pi-tui` settings form, live streaming panel, and
- * silent `CustomMessage` injection.
+ * bare action menu, `SettingsList` settings panel with XDG persistence,
+ * live streaming panel, and silent `CustomMessage` injection.
  */
 export declare function createAgentExtension<TSession extends AgentSession, TState extends {
     shareContext: boolean;
