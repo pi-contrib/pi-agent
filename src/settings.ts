@@ -6,7 +6,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
   DynamicBorder,
   type KeybindingsManager,
@@ -49,22 +49,18 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * Resolve the XDG JSON path for an external-agent extension's persisted settings:
- * `$XDG_CONFIG_HOME/pi/<fileName>.json` (when `XDG_CONFIG_HOME` is absolute),
- * otherwise `~/.config/pi/<fileName>.json`.
- */
+/** Resolve Pi's user-level settings file (`<agent-dir>/settings.json`). */
 export function resolveAgentSettingsPath(
-  fileName: string,
   options: { env?: NodeJS.ProcessEnv; home?: string } = {},
 ): string {
   const env = options.env ?? process.env;
   const home = options.home ?? homedir();
-  const configHome =
-    env.XDG_CONFIG_HOME && isAbsolute(env.XDG_CONFIG_HOME)
-      ? env.XDG_CONFIG_HOME
-      : join(home, ".config");
-  return join(configHome, "pi", `${fileName}.json`);
+  const agentDir = env.PI_CODING_AGENT_DIR
+    ? isAbsolute(env.PI_CODING_AGENT_DIR)
+      ? env.PI_CODING_AGENT_DIR
+      : resolve(home, env.PI_CODING_AGENT_DIR)
+    : join(home, ".pi", "agent");
+  return join(agentDir, "settings.json");
 }
 
 /**
