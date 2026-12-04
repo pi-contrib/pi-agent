@@ -28,27 +28,24 @@ function createTheme() {
   };
 }
 
-test("resolveAgentSettingsPath honors absolute XDG_CONFIG_HOME and falls back to ~/.config", () => {
+test("resolveAgentSettingsPath resolves Pi's agent-directory settings file", () => {
   assert.equal(
-    resolveAgentSettingsPath("codex", {
-      env: { XDG_CONFIG_HOME: "/custom/xdg" },
+    resolveAgentSettingsPath({
+      env: { PI_CODING_AGENT_DIR: "/custom/agent" },
       home: "/home/alice",
     }),
-    "/custom/xdg/pi/codex.json",
+    "/custom/agent/settings.json",
   );
   assert.equal(
-    resolveAgentSettingsPath("claude", {
-      env: { XDG_CONFIG_HOME: "relative/xdg" },
+    resolveAgentSettingsPath({
+      env: { PI_CODING_AGENT_DIR: "relative/agent" },
       home: "/home/alice",
     }),
-    "/home/alice/.config/pi/claude.json",
+    "/home/alice/relative/agent/settings.json",
   );
   assert.equal(
-    resolveAgentSettingsPath("agy", {
-      env: {},
-      home: "/home/alice",
-    }),
-    "/home/alice/.config/pi/agy.json",
+    resolveAgentSettingsPath({ env: {}, home: "/home/alice" }),
+    "/home/alice/.pi/agent/settings.json",
   );
 });
 

@@ -432,8 +432,8 @@ export interface AgentSettingsCapability<
   title?: string;
   description?: string;
   blockedMessage?: string;
-  /** Filename stem under `$XDG_CONFIG_HOME/pi/<fileName>.json` (defaults to `adapter.commandName`). */
-  fileName?: string;
+  /** Namespace under Pi's user-level `settings.json` (defaults to `adapter.commandName`). */
+  namespace?: string;
   /** Explicit settings file path override, or `false` to disable disk persistence (e.g. in tests). */
   filePath?: string | false;
   /** Build current settings rows synchronously without spawning a session. */
@@ -553,7 +553,7 @@ export interface AgentAdapter<
     placeholder?: string;
   };
 
-  /** Native `SettingsList` settings screen with XDG JSON persistence. */
+  /** Native `SettingsList` settings screen with Pi settings persistence. */
   settings: AgentSettingsCapability<TSession, TState>;
 
   /** Status title shown in the bare `/cmd` action menu. */
