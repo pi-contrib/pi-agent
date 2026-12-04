@@ -590,7 +590,7 @@ test("createAgentExtension materializes planArtifacts into .agents/plans/ for sl
   }
 });
 
-test("createAgentExtension persists global settings to XDG file across restarts and session switches while resetting session-only state", async () => {
+test("createAgentExtension persists namespaced Pi settings across restarts and session switches while resetting session-only state", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pi-ext-settings-"));
   const settingsFile = join(dir, "demo.json");
 
@@ -755,7 +755,9 @@ test("createAgentExtension persists global settings to XDG file across restarts 
     // /reload notices changes written by another Pi instance.
     writeFileSync(
       settingsFile,
-      JSON.stringify({ permissions: "ask", shareContext: false }),
+      JSON.stringify({
+        demo: { permissions: "ask", shareContext: false },
+      }),
     );
     await h2.lifecycle.get("session_start")({ reason: "reload" });
     await h2.command.handler("", {

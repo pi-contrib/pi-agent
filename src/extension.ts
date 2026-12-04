@@ -110,7 +110,7 @@ function toDetails(
 /**
  * Create a Pi extension from a capability-driven external-agent adapter.
  * Wires lifecycle hooks, warm session management, tool + slash command,
- * bare action menu, `SettingsList` settings panel with XDG persistence,
+ * bare action menu, `SettingsList` settings panel with Pi settings persistence,
  * live streaming panel, and silent `CustomMessage` injection.
  */
 export function createAgentExtension<
@@ -132,9 +132,7 @@ export function createAgentExtension<
       if (typeof adapter.settings.filePath === "string") {
         return adapter.settings.filePath;
       }
-      return resolveAgentSettingsPath(
-        adapter.settings.fileName ?? adapter.commandName,
-      );
+      return resolveAgentSettingsPath();
     };
 
     const loadPersistedState = (): TState => {
@@ -142,8 +140,10 @@ export function createAgentExtension<
       const filePath = getSettingsFilePath();
       if (filePath) {
         const persisted = loadAgentSettings(filePath);
-        if (persisted) {
-          adapter.settings.hydrate(nextState, persisted);
+        const namespace = adapter.settings.namespace ?? adapter.commandName;
+        const data = persisted?.[namespace];
+        if (data && typeof data === "object" && !Array.isArray(data)) {
+          adapter.settings.hydrate(nextState, data as Record<string, unknown>);
         }
       }
       return nextState;
@@ -152,7 +152,10 @@ export function createAgentExtension<
     const persistState = (): void => {
       const filePath = getSettingsFilePath();
       if (!filePath) return;
-      saveAgentSettings(filePath, adapter.settings.serialize(state));
+      const existing = loadAgentSettings(filePath) ?? {};
+      const namespace = adapter.settings.namespace ?? adapter.commandName;
+      existing[namespace] = adapter.settings.serialize(state);
+      saveAgentSettings(filePath, existing);
     };
 
     let state = loadPersistedState();
