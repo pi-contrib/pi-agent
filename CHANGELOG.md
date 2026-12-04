@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/pi-contrib/pi-agent/compare/v0.3.0...v0.4.0) (2026-12-04)
+
+
+### Features
+
+* add persistent native agent settings ([83c00f7](https://github.com/pi-contrib/pi-agent/commit/83c00f77aa3a3d3da603a426b2f678d249339789))
+
 ## [0.3.0](https://github.com/pi-contrib/pi-agent/compare/v0.2.0...v0.3.0) (2026-12-03)
 
 
