@@ -1,12 +1,8 @@
 import { type KeybindingsManager, type Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import type { AgentSession, AgentSettingChangeContext, AgentSettingItem, AgentSettingOption, DelegationContext } from "./types.ts";
-/**
- * Resolve the XDG JSON path for an external-agent extension's persisted settings:
- * `$XDG_CONFIG_HOME/pi/<fileName>.json` (when `XDG_CONFIG_HOME` is absolute),
- * otherwise `~/.config/pi/<fileName>.json`.
- */
-export declare function resolveAgentSettingsPath(fileName: string, options?: {
+/** Resolve Pi's user-level settings file (`<agent-dir>/settings.json`). */
+export declare function resolveAgentSettingsPath(options?: {
     env?: NodeJS.ProcessEnv;
     home?: string;
 }): string;
