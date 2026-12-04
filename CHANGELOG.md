@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/pi-contrib/pi-agent/compare/v0.4.0...v0.4.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* trigger settings persistence release ([7b46241](https://github.com/pi-contrib/pi-agent/commit/7b46241a7095ad594c9f4053f8e1202cffec9cb7))
+
 ## [0.4.0](https://github.com/pi-contrib/pi-agent/compare/v0.3.0...v0.4.0) (2026-12-04)
 
 
